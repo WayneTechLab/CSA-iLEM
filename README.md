@@ -2,14 +2,24 @@
 
 `CSA-iEM` means `Container Setup & Action Import Engine Manager`.
 
-Version: `0.8.0`
-Canonical version source: [`VERSION`](./VERSION)
+**Source version [0.8.0](./VERSION)** · [Installation and updates](https://github.com/WayneTechLab/CSA-iLEM/wiki/Installation-and-Updates) · [Help Center](./docs/Help-Center.md) · [GitHub Releases](https://github.com/WayneTechLab/CSA-iLEM/releases)
+
+| What you need | Where to look |
+| --- | --- |
+| Current source | `main` contains the macOS SwiftUI app, Windows PowerShell commands and tray companion, and [web portal](#web-portal). |
+| Published downloads | The [latest release at review](https://github.com/WayneTechLab/CSA-iLEM/releases/tag/0.2.3) was `0.2.3` with no attached installers. GitHub’s automatic source archives contain source code. |
+| Local install | Start with a reviewed checkout for [macOS](#install-on-macos-terminal) or [Windows](#install-on-windows-11-powershell). The older `0.7.0` wiki baseline is historical. |
+| Existing installation | Check `csa-iem --version` and compare the installed payload in About before updating. Builds can share a version number. |
+
+> [!WARNING]
+> **Keep originals and partial transfers.** Leave Move, overwrite, automatic cleanup and source retirement off while Codex state locations or Git dependencies are unresolved. [Review transfer evidence](./docs/Help-Center.md#before-moving-a-codex-project) before switching projects.
+
 Provided by `Wayne Tech Lab LLC`  
 Website: [www.WayneTechLab.com](https://www.WayneTechLab.com)  
 Notice: `Use at your own risk.`
 
 `CSA-iEM` is now a cross-platform toolset with:
-- a production CLI backend
+- a command-line backend
 - a SwiftUI macOS GUI with native `Home`, `Jobs`, `Incidents`, `GitHub Issues`, `GitHub Account`, `GitHub Billing Reports`, `Import`, `Projects`, `CODEX ~ GPT PORTAL`, `Project Backups`, `Local Files`, `Cleanup`, `Workspace`, `Settings`, and `About` pages
 - bundled `Help Center`, `Terms of Service`, `Security Notes`, `Brand System`, `macOS App Notes`, and `Project Info` reference pages
 - a macOS menu-bar mini control app plus a Windows notification-area tray companion for opening CSA-iEM/OpenProject tooling, controlling local GitHub Actions runners, and opening GitHub billing reports
@@ -46,7 +56,7 @@ It is built for:
 
 ## Current Status
 
-The current native dashboard release is `0.8.0`. Every page carries the
+The current native dashboard source is `0.8.0`. Every page carries the
 shared dashboard shell: persistent top navigation, a responsive sidebar or
 compact menu, a fixed bottom status surface, visible page scrolling, and the
 same unified module matrix strip. Home expands the matrix so operators can
@@ -116,13 +126,9 @@ The overlay is an execution index, not a claim that all product work is
 complete. Validate its exact count and bindings with
 Run: node .SYSTEMX/scripts/validate-10000-task-plan.mjs
 
-This is a native macOS application repository, not a website checkout.
-The Firebase Apple SDK and `GoogleService-Info.plist` are native macOS client
-configuration; they do not introduce a website, Firebase Hosting, Vite, a web
-server, or a local port. Other web-oriented markers in the scanner describe
-imported external projects only and do not change this repository's identity.
+The native app manages local files. The [companion portal](#web-portal) has separate build and deployment steps. Installing a desktop client does not deploy Hosting or Functions.
 
-The fail-closed one-folder-per-repository lifecycle, GitHub identity rules,
+The intended one-folder-per-repository lifecycle, GitHub identity rules,
 local-source retirement gates, and final `_temp` cleanup contract are recorded
 in [`.SYSTEMX/REPOSITORY-CONSOLIDATION.md`](./.SYSTEMX/REPOSITORY-CONSOLIDATION.md).
 
@@ -131,23 +137,7 @@ in [`.SYSTEMX/REPOSITORY-CONSOLIDATION.md`](./.SYSTEMX/REPOSITORY-CONSOLIDATION.
 Primary GitHub project:
 - [`WayneTechLab/CSA-iLEM`](https://github.com/WayneTechLab/CSA-iLEM)
 
-Recommended local checkout update:
-
-Windows 11 PowerShell or Windows Terminal:
-
-```powershell
-cd C:\Code\CSA-iEM
-git switch main
-git pull --ff-only origin main
-```
-
-macOS Terminal:
-
-```bash
-cd ~/CSA-iEM
-git switch main
-git pull --ff-only origin main
-```
+Check the current source before installing. From the repository root, run `git status --short --branch` and `git rev-parse HEAD`. Preserve uncommitted changes and any unpublished commits. Use the [installation guide](https://github.com/WayneTechLab/CSA-iLEM/wiki/Installation-and-Updates) to choose a local or remote install.
 
 ## Primary Commands
 
@@ -181,6 +171,24 @@ Compatibility wrappers still ship for older installed commands:
 - [`csa-ilem-gui`](./csa-ilem-gui)
 - [`csa-ilem-build-gui`](./csa-ilem-build-gui)
 
+## Install and update safely
+
+Keep an independent copy of the previous installer and your settings. Both platforms can replace installed files and remove older managed versions. Use a separate checkout for development work and review local changes before upgrading.
+
+### Remote installer requirements
+
+Run the installer from a reviewed local file. Obtain both values from a trusted record independent of the downloaded archive.
+
+| Input | macOS | Windows 11 |
+| --- | --- | --- |
+| `--ref` | Exact commit, 40 lowercase hex characters | Same commit format |
+| `--archive-sha256` | SHA-256 of the complete GitHub API tarball | SHA-256 of the complete GitHub API ZIP |
+| Archive endpoint | `tarball/<commit>` | `zipball/<commit>` |
+
+Use 64 lowercase hex characters for each archive digest. The two archives have different bytes. The repository’s `SHA256SUMS` verifies files after extraction. It cannot authenticate the download itself. A signed app ZIP also has its own digest.
+
+**Stop if either value is missing or verification fails.** Branches, tags and `--force` cannot replace these inputs. Never pipe a downloaded script into a shell. The examples below assume you have set `CSA_COMMIT` and the matching platform digest in your current shell. Choose either install or update.
+
 ## Install On macOS Terminal
 
 Use Terminal with `zsh` or `bash`.
@@ -188,7 +196,7 @@ Use Terminal with `zsh` or `bash`.
 Install from a reviewed local checkout:
 
 ```bash
-cd '/path/to/CSA-iEM'
+cd '/path/to/CSA-iLEM'
 chmod +x ./install.sh
 ./install.sh
 ```
@@ -198,16 +206,10 @@ files, and builds `CSA-iEM.app` into `/Applications` when writable or
 `~/Applications` otherwise. It preserves other app copies and the previous
 canonical bundle for recovery.
 
-The remote installer and installed update wrappers require an **exact Git
-commit SHA** and an independently obtained **SHA-256 of the complete archive**.
-They refuse mutable branches, tags, and missing digests; the macOS script also
-refuses piped execution. A
-checksum downloaded inside the same archive is not independent publisher
-evidence. Until a trusted release record supplies both values, use a reviewed
-local checkout:
+For a pinned remote install, use the [reviewed macOS script](./install-remote.sh) and the [archive requirements](#remote-installer-requirements). The macOS script rejects piped execution.
 
 ```bash
-./install-remote.sh --ref <40-character-commit-sha> --archive-sha256 <trusted-archive-sha256>
+./install-remote.sh --ref "$CSA_COMMIT" --archive-sha256 "$CSA_TARBALL_SHA256"
 ```
 
 The installer:
@@ -215,7 +217,7 @@ The installer:
 - with `--with-deps`, falls back to a user-local npm prefix for `@devcontainers/cli` when the system npm global prefix is not writable
 - copies the local application source and CLI bundle into `~/.local/share/csa-iem/<version>`
 - creates a stable `current` symlink under `~/.local/share/csa-iem/`
-- removes older installed version folders after the new version is active
+- removes recognized older managed versions after activation
 - builds and installs `CSA-iEM.app` into Applications when Swift is available
 - starts the app after install so the menu-bar toolbar appears
 - registers `~/Library/LaunchAgents/com.waynetechlab.csa-iem.toolbar.plist` so the toolbar opens again at login
@@ -234,7 +236,7 @@ For an install that also fetches optional dependencies:
 ./install.sh --with-deps
 ```
 
-`--no-deps` remains available for explicit file-only installs.
+`--no-deps` skips dependency bootstrap. Use `--no-gui-app` to skip the GUI build or `--no-open` to skip launch.
 
 After install:
 
@@ -254,7 +256,7 @@ csa-iem-update --help
 Update only with independently verified release evidence:
 
 ```bash
-csa-iem-update --ref <40-character-commit-sha> --archive-sha256 <trusted-archive-sha256>
+csa-iem-update --ref "$CSA_COMMIT" --archive-sha256 "$CSA_TARBALL_SHA256"
 ```
 
 From an installed copy, you can also inspect the shipped remote installer directly:
@@ -266,16 +268,16 @@ From an installed copy, you can also inspect the shipped remote installer direct
 Uninstall:
 
 ```bash
-cd '/path/to/CSA-iEM'
+cd '/path/to/CSA-iLEM'
 ./uninstall.sh
 ```
 
 ## Install On Windows 11 PowerShell
 
-Use Windows Terminal or PowerShell. Run install commands from an Administrator shell only when you opt into dependency bootstrap or service setup. Review `install-remote.ps1` from a trusted checkout, then supply an exact Git commit SHA and the SHA-256 of the **complete ZIP archive** from an independent trusted release record. The script refuses mutable branches, tags, or missing evidence before downloading or installing.
+Use a regular PowerShell session for the user install. Elevate only for a dependency or service that requires it. Run [install-remote.ps1](./install-remote.ps1) from a reviewed checkout with the [commit and ZIP digest](#remote-installer-requirements).
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install-remote.ps1 --ref <40-character-commit-sha> --archive-sha256 <trusted-zip-sha256>
+powershell -ExecutionPolicy Bypass -File .\install-remote.ps1 --ref "$env:CSA_COMMIT" --archive-sha256 "$env:CSA_ZIP_SHA256"
 ```
 
 To allow optional `winget` and npm packages, add `--with-deps`. Do not fetch and execute `install-remote.ps1` from a mutable `main` URL.
@@ -283,20 +285,20 @@ To allow optional `winget` and npm packages, add `--with-deps`. Do not fetch and
 Local repo install:
 
 ```powershell
-cd C:\Code\CSA-iEM
+cd C:\Code\CSA-iLEM
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
 If you are not already in the repo root, use the absolute path instead:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File C:\Code\CSA-iEM\install.ps1
+powershell -ExecutionPolicy Bypass -File C:\Code\CSA-iLEM\install.ps1
 ```
 
 The Windows installer:
 - installs into `%LOCALAPPDATA%\CSA-iEM\<version>`
 - creates `csa-iem.cmd`, `csa-iem-open.cmd`, `csa-iem-tray.cmd`, `csa-iem-update.cmd`, and `openproj.cmd`
-- removes older installed version folders after the new version is active while keeping the shared `bin` directory
+- removes recognized older managed versions after activation while keeping the shared `bin` directory
 - adds the chosen bin directory to the user PATH
 - bootstraps `git`, `gh`, `node`, `code`, `docker`, and `devcontainer` only with `--with-deps`
 - is designed for Windows Terminal and PowerShell admin-shell usage
@@ -314,29 +316,14 @@ csa-iem-tray
 Installed Windows update command from any PowerShell window:
 
 ```powershell
-csa-iem-update --ref <40-character-commit-sha> --archive-sha256 <trusted-zip-sha256>
+csa-iem-update --ref "$env:CSA_COMMIT" --archive-sha256 "$env:CSA_ZIP_SHA256"
 ```
 
 Important:
 - `csa-iem-update` downloads a pinned GitHub ZIP only after the independent digest is provided.
 - if your local checkout contains newer unpushed work, keep that build with the repo-local reinstall command instead of `csa-iem-update`
 
-Windows local checkout refresh:
-
-```powershell
-cd C:\Code\CSA-iEM
-git switch main
-git pull --ff-only origin main
-powershell -ExecutionPolicy Bypass -File .\install.ps1 --force
-```
-
-macOS local checkout refresh:
-
-```bash
-git switch main
-git pull --ff-only origin main
-./install.sh --force
-```
+To test an unpublished change, review the local diff and rerun the local installer from that checkout. Keep the previous build and its matching source available for rollback. Verify the version and payload again after installing.
 
 ## macOS GUI
 
@@ -398,7 +385,7 @@ The GUI is a SwiftUI macOS app that:
 - stages new canonical projects under `Import/Stage2`, uses APFS clone-copy acceleration when available, verifies the complete staged tree and Git object database, then promotes atomically; existing clean projects receive only proven fast-forwards and additive missing-file healing
 - can create a missing GitHub repository as private and empty, attach the local canonical project, and leave commit/push to the operator so local files are never uploaded implicitly
 - can optionally prepare `Runtime/Repos` mirrors, retire completed Stage 1 sources into `_temp/Stage2-Completed`, and open the managed project in Codex, Visual Studio Code, GitHub Copilot, Finder, or its devcontainer
-- can create and verify a Stage 2 ZIP, keep or retire the intermediate project, or permanently delete it only after canonical verification, same-volume quarantine, and a second verification
+- can test a Stage 2 ZIP and keep or retire the intermediate project. The macOS Stage 2 script rejects permanent source deletion.
 - adds Stage 3 selected/all receipt cleanup for original source folders, Stage 2 inputs, current transaction data, or all receipt-linked temporary indexes while preserving canonical repositories, archives, reports, receipts, failed transactions, unreferenced temp data, and active CSA-iEM
 - adds a single Full Auto lifecycle control that runs Stage 1, requires one receipt per result, sends only those destinations to Stage 2, preflights Stage 3 from the exact receipts emitted by the current run, and stops at the first blocked stage
 - can preserve Finder sidecars, re-arm a copied project to the detected `origin/main` by rebuilding only the Git index, and keep the original source untouched until final verification completes
@@ -438,47 +425,17 @@ GUI build and source-run requirements:
 
 ## Stage 2 Managed Workspace
 
-Stage 1 preserves projects in a selected output folder such as `CODEX PROJECTS`. Stage 2 separately plans and applies reconciliation into a managed CSA-iEM workspace. Preflight leaves project content unchanged and writes its report under `Runtime/Reports/Stage2`.
+Stage 1 collects selected projects. Stage 2 compares them with the managed repositories under `Code/Repos`. Preview on a disposable workspace first. Preflight writes reports under `Runtime/Reports/Stage2`.
 
 ```bash
-csa-iem stage2 \
-  --source "/Volumes/DRIVE/CODEX PROJECTS" \
-  --managed-root "/Volumes/DRIVE/CSA-iEM" \
-  --preflight --all
-
-csa-iem stage2 \
-  --source "/Volumes/DRIVE/CODEX PROJECTS" \
-  --managed-root "/Volumes/DRIVE/CSA-iEM" \
-  --apply --project "Project Folder" --yes
-
-csa-iem stage2 \
-  --source "/Volumes/DRIVE/CODEX PROJECTS" \
-  --managed-root "/Volumes/DRIVE/CSA-iEM" \
-  --full-auto --yes
+csa-iem stage2 --source "/path/to/staged-projects" --managed-root "/path/to/workspace" --preflight --all
 ```
 
-`--create-missing-repos` creates private empty repositories by default and does not upload files. `--prepare-runtime` prepares a runtime mirror. `--archive-sources` creates and tests a Stage 2 ZIP. `--retire-sources` moves verified Stage 1 folders under `_temp`; `--delete-sources --confirm-delete VERIFIED-STAGE2` permanently removes only a twice-verified intermediate source.
+Check repository identity, shared Git storage, dirty files, local commits and destination conflicts. Keep the input and transaction folders. [macOS Stage 2](./stage2-workspace.sh) rejects `--delete-sources`. [Windows Stage 2](./stage2-workspace.ps1) has separate retirement and permanent deletion options. Keep both disabled during review.
 
 ## Stage 3 Verified Cleanup
 
-Stage 3 does not discover deletion targets from arbitrary folder names. It reads verified Stage 1 and Stage 2 receipts, resolves a completed Stage 1-to-canonical chain, performs a fresh live verification, and then applies only planned receipt-linked rows.
-
-```bash
-csa-iem stage3 \
-  --source "/Volumes/DRIVE/CODEX PROJECTS" \
-  --managed-root "/Volumes/DRIVE/CSA-iEM" \
-  --preflight --all --cleanup-all-verified-temp
-
-csa-iem stage3 \
-  --source "/Volumes/DRIVE/CODEX PROJECTS" \
-  --managed-root "/Volumes/DRIVE/CSA-iEM" \
-  --apply --all \
-  --delete-stage1-originals --delete-stage2-inputs \
-  --cleanup-all-verified-temp \
-  --yes --confirm-delete VERIFIED-STAGE3
-```
-
-Use repeatable `--receipt PATH` for exact current-run scope or `--project NAME_OR_SLUG` with `--all` to filter verified receipts. Stage 3 preserves ZIPs, reports, receipts, canonical repositories, active CSA-iEM, failed transactions, and unreferenced temporary data.
+Stage 3 evaluates receipts against the current source, destination and transaction. An old receipt cannot prove that a current Codex database, worktree or partial transfer is safe to remove. Review the exact scope, including temporary data. Do not start cleanup or Full Auto while state roots, ownership, integrity or rollback remain uncertain. See the [transfer checklist](./docs/Help-Center.md#before-moving-a-codex-project).
 
 ## Verified Repository Consolidation Recovery
 

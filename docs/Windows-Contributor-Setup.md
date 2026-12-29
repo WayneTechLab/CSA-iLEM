@@ -8,10 +8,10 @@ Use this repo from Windows with:
 - the integrated PowerShell terminal
 - the Codex CLI already installed on the machine
 
-Open the repo:
+Replace `C:\Code\CSA-iLEM` with the path of your reviewed checkout. Open it in VS Code.
 
 ```powershell
-code H:\WTL-CODE-X\CSA-iEM
+code C:\Code\CSA-iLEM
 ```
 
 Inside the VS Code terminal:
@@ -27,28 +27,28 @@ That is the supported local Codex workflow for this repo. It does not depend on 
 Run the repo-local installer:
 
 ```powershell
-cd H:\WTL-CODE-X\CSA-iEM
+cd C:\Code\CSA-iLEM
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
 If your shell starts somewhere else, use the full path:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File H:\WTL-CODE-X\CSA-iEM\install.ps1
+powershell -ExecutionPolicy Bypass -File C:\Code\CSA-iLEM\install.ps1
 ```
 
 Check the local CLI:
 
 ```powershell
-cd H:\WTL-CODE-X\CSA-iEM
+cd C:\Code\CSA-iLEM
 powershell -ExecutionPolicy Bypass -File .\CSA-iEM.ps1 --version
 powershell -ExecutionPolicy Bypass -File .\CSA-iEM.ps1 --help
 ```
 
-Update an installed Windows copy from any PowerShell window:
+For remote installs and updates, follow the [archive verification requirements](../README.md#remote-installer-requirements). Set `CSA_COMMIT` and `CSA_ZIP_SHA256` in the current PowerShell environment before running the updater.
 
 ```powershell
-csa-iem-update --ref <40-character-commit-sha> --archive-sha256 <trusted-zip-sha256>
+csa-iem-update --ref "$env:CSA_COMMIT" --archive-sha256 "$env:CSA_ZIP_SHA256"
 ```
 
 The remote updater requires an exact commit and the SHA-256 of the complete ZIP from an independent trusted release record. For local checkout changes, run `install.ps1` from the checkout instead.
@@ -56,14 +56,14 @@ The remote updater requires an exact commit and the SHA-256 of the complete ZIP 
 Browse imported projects with the saved workspace roots:
 
 ```powershell
-cd H:\WTL-CODE-X\CSA-iEM
+cd C:\Code\CSA-iLEM
 powershell -ExecutionPolicy Bypass -File .\CSA-iEM.ps1 --browse-projects --use-current-root
 ```
 
 Safe cleanup example:
 
 ```powershell
-cd H:\WTL-CODE-X\CSA-iEM
+cd C:\Code\CSA-iLEM
 powershell -ExecutionPolicy Bypass -File .\CSA-iEM.ps1 --repo OWNER/REPO --all --dry-run --yes
 ```
 

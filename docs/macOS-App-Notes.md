@@ -1,5 +1,7 @@
 # macOS App Notes
 
+**macOS source build · 0.8.0.** The [published downloads](https://github.com/WayneTechLab/CSA-iLEM/releases) do not currently include a notarized 0.8.0 app. Use the [release gate](#public-release-gate) to review a candidate. A local build passing tests does not establish distribution readiness.
+
 ## GUI Build
 
 Build the standalone app bundle with:
@@ -215,20 +217,20 @@ notarized artifact and an independently published checksum are available.
 
 ## Installer Notes
 
-Use Terminal with `zsh` or `bash`.
+Use Terminal with `zsh` or `bash`. For remote installs and updates, follow the [archive verification requirements](../README.md#remote-installer-requirements). Set `CSA_COMMIT` and `CSA_TARBALL_SHA256` from trusted release evidence.
 
 Remote install from a reviewed local copy of the installer requires an exact
 40-character commit SHA and an independently obtained SHA-256 of the complete
 GitHub tarball. Branches, tags, missing digests, and piped scripts are refused:
 
 ```bash
-./install-remote.sh --ref <40-character-commit-sha> --archive-sha256 <trusted-archive-sha256>
+./install-remote.sh --ref "$CSA_COMMIT" --archive-sha256 "$CSA_TARBALL_SHA256"
 ```
 
 Update with a new reviewed commit and archive digest:
 
 ```bash
-csa-iem-update --ref <40-character-commit-sha> --archive-sha256 <trusted-archive-sha256>
+csa-iem-update --ref "$CSA_COMMIT" --archive-sha256 "$CSA_TARBALL_SHA256"
 ```
 
 Local repo install without optional dependency bootstrap:
@@ -238,18 +240,12 @@ Local repo install without optional dependency bootstrap:
 ```
 
 To allow the local installer to install missing optional tools, explicitly use
-`./install.sh --with-deps`. A local checkout refresh is a development workflow:
-
-```bash
-git switch main
-git pull --ff-only origin main
-./install.sh --force
-```
+`./install.sh --with-deps`. Keep the previous app and its matching source available before replacing a development build.
 
 After reloading the shell profile, macOS Terminal also accepts:
 
 ```bash
-csa-iem-update
+csa-iem-update --help
 CSA-IEM --version
 CSA-iEM --version
 ```
@@ -264,14 +260,13 @@ CSA-iEM --version
 
 During installation, the native app is built into a disposable temporary
 directory, verified, and atomically moved to the canonical Applications
-location. The temporary bundle is removed, and older install-tree bundles are
-not retained as runnable copies. A per-user runtime lock provides a second
+location. The installer preserves other app copies for review and records a recovery location for the prior canonical app when possible. A per-user runtime lock provides a second
 defense: if an old copy is opened, it activates the existing app and exits
 before creating another menu-bar toolbar.
 
 ## Workspace Setup
 
-The published GUI now defaults to a generic public three-root model:
+The source build uses three default workspace roots.
 
 - standard code root: `~/CSA-iEM/Code`
 - standard import root: `~/CSA-iEM/Import`
@@ -279,7 +274,7 @@ The published GUI now defaults to a generic public three-root model:
 
 If the app detects a current custom-drive setup on the machine, it presents that as a detected workspace migration example instead of surfacing legacy preset names in the main UX.
 
-The `CODEX ~ GPT Portal` includes Stage 2 source and managed-root controls, selected and Full Auto GitHub-identity preflight, optional verified ZIPs, Runtime mirrors, and Keep/Retire/Delete source policies. Stage 3 adds receipt-linked source and temporary-data cleanup. The Full Auto Lifecycle can run selected or all eligible projects through all three stages with independent ZIP and cleanup controls. Both macOS menu-bar surfaces expose Stage 2 and Full Lifecycle preflight/run entry points; destructive actions still require arming in the app.
+In the **CODEX ~ GPT Portal**, start with selected-project preflight. Stage 2 can retain or retire an intermediate folder. The macOS script rejects permanent source deletion in Stage 2. Stage 3 and Full Auto have separate cleanup controls. Leave cleanup disabled until [project and state-root checks](./Help-Center.md#before-moving-a-codex-project) pass. A saved workspace location does not migrate Codex state.
 
 ## Icon Packaging
 

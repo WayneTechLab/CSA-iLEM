@@ -1,6 +1,6 @@
 # Windows 11 Admin Shell Notes
 
-`CSA-iEM` now ships with a Windows 11 admin-shell backend in PowerShell.
+The public `0.8.0` source includes the PowerShell CLI and notification-area companion. [GitHub Releases](https://github.com/WayneTechLab/CSA-iLEM/releases) has no downloadable native Windows installer at this review.
 
 The Windows path is intended for:
 - Windows Terminal
@@ -9,65 +9,33 @@ The Windows path is intended for:
 
 ## Main Windows Commands
 
-Use Windows Terminal or PowerShell. Run install and service-related commands from an Administrator shell.
-
-From a local repo checkout:
+Start in a regular PowerShell session in the root of a reviewed checkout. Elevate only for a dependency or service that needs it. Keep a separate rollback copy before replacing an installation. The installer can remove older versions it recognizes as its own.
 
 ```powershell
-cd H:\WTL-CODE-X\CSA-iEM
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-If you launch PowerShell from somewhere else such as `C:\WINDOWS\system32`, either change into the repo first or run:
+For remote installs and updates, follow the [archive verification requirements](../README.md#remote-installer-requirements). Set `CSA_COMMIT` and `CSA_ZIP_SHA256` in the current PowerShell environment from the trusted record. Choose one operation.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File H:\WTL-CODE-X\CSA-iEM\install.ps1
+# First install using the reviewed script
+powershell -ExecutionPolicy Bypass -File .\install-remote.ps1 --ref "$env:CSA_COMMIT" --archive-sha256 "$env:CSA_ZIP_SHA256"
+
+# Later update using the installed command
+csa-iem-update --ref "$env:CSA_COMMIT" --archive-sha256 "$env:CSA_ZIP_SHA256"
 ```
 
-Remote install from a reviewed local copy of the installer, with an exact commit and an independently obtained SHA-256 of the complete ZIP:
+Open a new PowerShell window to check command resolution and the installed version.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install-remote.ps1 --ref <40-character-commit-sha> --archive-sha256 <trusted-zip-sha256>
-```
-
-Installed remote update with the same release evidence:
-
-```powershell
-csa-iem-update --ref <40-character-commit-sha> --archive-sha256 <trusted-zip-sha256>
+Get-Command csa-iem
+csa-iem --version
+csa-iem-update --help
 ```
 
 The Windows notification-area tray includes runner start/stop/restart controls, `Stop All Active Runners`, and GitHub Billing shortcuts. Use `csa-iem --billing-report` for the matching CLI report. GitHub organization billing data may require a token with organization billing access.
 
-Mutable branches and tags are refused by the remote installer. Optional winget/npm bootstrap requires `--with-deps`.
-
-Local git update:
-
-```powershell
-cd H:\WTL-CODE-X\CSA-iEM
-git switch main
-git pull --ff-only origin main
-```
-
-After install:
-
-```powershell
-csa-iem --version
-csa-iem-update --help
-openproj
-```
-
-Installed Windows update command:
-
-```powershell
-csa-iem-update --ref <40-character-commit-sha> --archive-sha256 <trusted-zip-sha256>
-```
-
-`csa-iem-update` refuses a download without independent release evidence. If you are actively working in a newer local checkout that is not pushed yet, use the repo-local installer instead:
-
-```powershell
-cd H:\WTL-CODE-X\CSA-iEM
-powershell -ExecutionPolicy Bypass -File .\install.ps1 --force
-```
+Use `openproj` to browse an installed workspace. Review uncommitted changes before refreshing any local development checkout.
 
 Windows command lookup is case-insensitive, so these also resolve to the same installed CLI:
 
@@ -92,17 +60,14 @@ The Windows backend supports:
 - Stage 2 notification-area controls for preflight, confirmed Full Auto, and opening source/managed folders
 - Stage 3 receipt preflight, verified source/temp cleanup, reports and audit receipts, plus notification-area preflight, temp-only cleanup, and double-confirmed full cleanup
 
-Stage 2 examples:
+For a reviewed test workspace, use preflight first. These operations can write reports.
 
 ```powershell
-csa-iem stage2 --source "E:\CODEX PROJECTS" --managed-root "E:\CSA-iEM" --preflight --all
-csa-iem stage2 --source "E:\CODEX PROJECTS" --managed-root "E:\CSA-iEM" --apply --project "Project Folder" --yes
-csa-iem stage2 --source "E:\CODEX PROJECTS" --managed-root "E:\CSA-iEM" --full-auto --yes
-csa-iem stage3 --source "E:\CODEX PROJECTS" --managed-root "E:\CSA-iEM" --preflight --all --cleanup-all-verified-temp
-csa-iem stage3 --source "E:\CODEX PROJECTS" --managed-root "E:\CSA-iEM" --apply --all --delete-stage1-originals --delete-stage2-inputs --cleanup-all-verified-temp --yes --confirm-delete VERIFIED-STAGE3
+csa-iem stage2 --source "E:\Staging" --managed-root "E:\CSA-iEM" --preflight --all
+csa-iem stage3 --source "E:\Staging" --managed-root "E:\CSA-iEM" --preflight --all --cleanup-all-verified-temp
 ```
 
-The PowerShell engines use GitHub repository IDs and Git ancestry, stage new canonical projects under `Import\Stage2`, use `robocopy` for complete or additive transfer, and preserve Stage 1 by default. Stage 2 permanent deletion requires `VERIFIED-STAGE2`; Stage 3 requires `VERIFIED-STAGE3`, follows receipt chains, re-verifies live content, and never sweeps unreferenced temporary folders.
+Windows offers permanent source deletion in Stage 2. The macOS Stage 2 script rejects that option. Leave retirement, deletion, overwrite and transaction cleanup off during review. Read the [transfer checklist](./Help-Center.md#before-moving-a-codex-project) before changing any workspace.
 
 ## Current Windows Defaults
 
@@ -117,7 +82,7 @@ This keeps the public Windows setup generic while still allowing custom roots.
 
 ## Windows Dependency Bootstrap
 
-The Windows installer tries to bootstrap:
+Optional installation is off by default. With `--with-deps`, the installer can bootstrap these tools.
 - `git`
 - `gh`
 - `node`

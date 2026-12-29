@@ -13,6 +13,10 @@
 - Firebase project: `csa-ilem`
 - Firebase Apple SDK: `12.18.0` (`FirebaseCore` only)
 
+## Release status
+
+[Source version 0.8.0](./VERSION) identifies the code in this tree. Check [GitHub Releases](https://github.com/WayneTechLab/CSA-iLEM/releases) for published downloads and [STATUS.md](./STATUS.md) for distribution requirements. A source version alone cannot identify a specific installed build.
+
 ## Product Scope
 
 The `0.8.0` native dashboard uses a single module/version/tag matrix across
@@ -140,6 +144,8 @@ It also reads legacy session paths for compatibility with:
 
 ## Terminal Distribution
 
+Follow the [archive requirements](./README.md#remote-installer-requirements). Set `CSA_COMMIT` and the matching digest (`CSA_TARBALL_SHA256` on macOS or `CSA_ZIP_SHA256` on Windows) in the current shell. Choose one install or update command.
+
 macOS install from a reviewed local checkout:
 
 ```bash
@@ -149,25 +155,25 @@ macOS install from a reviewed local checkout:
 macOS remote update with independent release evidence:
 
 ```bash
-csa-iem-update --ref <40-character-commit-sha> --archive-sha256 <trusted-tarball-sha256>
+csa-iem-update --ref "$CSA_COMMIT" --archive-sha256 "$CSA_TARBALL_SHA256"
 ```
 
 macOS remote install from a reviewed local script:
 
 ```bash
-./install-remote.sh --ref <40-character-commit-sha> --archive-sha256 <trusted-tarball-sha256>
+./install-remote.sh --ref "$CSA_COMMIT" --archive-sha256 "$CSA_TARBALL_SHA256"
 ```
 
 Windows 11 remote install from a reviewed local script:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install-remote.ps1 --ref <40-character-commit-sha> --archive-sha256 <trusted-zip-sha256>
+powershell -ExecutionPolicy Bypass -File .\install-remote.ps1 --ref "$env:CSA_COMMIT" --archive-sha256 "$env:CSA_ZIP_SHA256"
 ```
 
 Windows 11 remote update with independent release evidence:
 
 ```powershell
-csa-iem-update --ref <40-character-commit-sha> --archive-sha256 <trusted-zip-sha256>
+csa-iem-update --ref "$env:CSA_COMMIT" --archive-sha256 "$env:CSA_ZIP_SHA256"
 ```
 
 ## Workspace Model

@@ -1,5 +1,7 @@
 # CSA-iEM Help Center
 
+[Install and update](https://github.com/WayneTechLab/CSA-iLEM/wiki/Installation-and-Updates) · [Source and release status](https://github.com/WayneTechLab/CSA-iLEM/blob/main/STATUS.md) · [Transfer checklist](#before-moving-a-codex-project)
+
 ## What This App Does
 
 `CSA-iEM` is a macOS operations tool for moving GitHub repo, Actions, and Codespaces-style workflows into local development and self-hosted runner environments.
@@ -9,7 +11,7 @@ It can:
 - verify `gh` authentication first
 - show authenticated GitHub hosts and accounts
 - list repositories for an owner or organization
-- import repos into Public, WTL, or Diamond layouts
+- import repos into the selected Default or Custom workspace
 - prepare local devcontainers
 - install and manage repo-level self-hosted runners
 - patch workflow `runs-on` values to self-hosted labels
@@ -34,6 +36,31 @@ It can:
 - `Default`: portable `Code`, `Import`, and `Runtime` roots under `~/CSA-iEM`
 - `Custom`: operator-selected roots, including mounted external drives
 
+## Before moving a Codex project
+
+**Preserve the original checkout, Codex state and every partial copy.** Use review and inventory first. Leave overwrite, resume into an occupied destination, Move, source retirement, automatic staging cleanup and Full Auto off until each check below passes. Even an operation labeled Copy can replace conflicting files when it resumes into an existing folder.
+
+1. **Separate the project from its state.** Check the effective `CODEX_HOME` and the SQLite directory for each relevant Codex launch. For CLI and app-server state, `sqlite_home` in the effective configuration takes precedence over `CODEX_SQLITE_HOME`, which defaults to `CODEX_HOME`. A relative environment path requires the actual launch directory. If a root is unknown, aliased or overlaps either side of the transfer, stop before replacement or cleanup.
+2. **Check Git ownership.** A `.git` file may point back to another checkout. Verify the common Git directory, linked worktrees, backlinks and alternate object stores. A volume rename can invalidate absolute references. Include uncommitted and untracked work in the review.
+3. **Check the destination.** Verify the volume identity, free space for staging and recovery, and the selected scope. Use a fresh location. Record excluded files, hidden entries, cloud placeholders and unreadable paths.
+4. **Verify independently.** Read back destination files and compare hashes, entry counts, link targets and required metadata. Recheck the source for changes. Review filesystem health separately. A completed copy with a failed filesystem check remains unsafe.
+5. **Keep a return path.** With an independently verified checkout, open a new workspace and confirm the expected repository and files. If anything differs, reopen the original and retain both copies for investigation. Keep any edits made after switching.
+
+### Open a verified checkout
+
+The [CLI](https://learn.chatgpt.com/docs/developer-commands?surface=cli) supports `codex --cd "/absolute/project/path"`. In the [desktop app](https://learn.chatgpt.com/docs/reference/commands), use **Open** (⌘O on Mac) or `codex://new?path=<URL-encoded-absolute-path>`. These select a working directory. They do not move the application, retarget saved threads or migrate credentials, history or databases. See [Codex environment variables](https://learn.chatgpt.com/docs/config-file/environment-variables) and [desktop state locations](https://learn.chatgpt.com/docs/reference/troubleshooting).
+
+### Interpret interrupted transfers
+
+| Evidence | Action |
+| --- | --- |
+| Stop requested or completion unknown | Record the last confirmed step and retain the partial output. A stop alone does not establish a crash. |
+| Exit 23, stale handle, incomplete log or zero independently verified files | Treat the result as incomplete, even if progress reached 100%. |
+| Destination filesystem reports corruption | Keep the original and set the destination aside. Avoid further writes or automatic repair. |
+| Old receipt or a matching folder name | Recheck current storage identity, contents, dependencies and active state roots. Never use the old receipt alone to authorize deletion. |
+
+Folder transfers do not establish a whole-disk or bootable clone. Physical APFS replication, automatic Codex state relocation and desktop application relocation are unavailable as supported workflows in this release documentation.
+
 ## Checkout Review & Recovery
 
 Open **Projects** or **Local Files** to find **Checkout Review & Recovery**.
@@ -46,7 +73,7 @@ origin is a local identity claim; the live provider result is shown separately.
 Matching working-file bytes do not establish matching commit history, so the
 history status remains a separate finding.
 
-After reviewing the evidence, arm **Retire Other Checkout to Recovery** to move
+**Retire Other Checkout to Recovery** is a separate action that moves
 the complete other checkout into the configured Runtime recovery area on the
 same volume. Hidden files, dependencies, Git metadata, links, and extended
 attributes remain in the preserved checkout. Fresh verification, protected-root,
@@ -56,8 +83,7 @@ restart; **Restore Retired Checkout** verifies the preserved tree and refuses
 to overwrite an existing original path.
 
 Exact native transaction staging and backup names are listed separately from
-active projects. Use Staging & Backup Cleanup for their own comparison and
-recoverable preservation. Their names alone do not authorize cleanup.
+active projects. Use the staging review to compare these folders separately. Their names alone do not authorize cleanup.
 
 ## Staging & Backup Cleanup
 
@@ -88,7 +114,7 @@ and its verification note. Retry sends an artifact incident to the artifact
 review or interrupted-session verifier even after the original job list resets.
 
 The toggle **Automatically preserve and clean staging / backup folders after
-successful local runs** is off by default. Enable it to request the same
+successful local runs** is off by default. Leave it off during relocation review. When enabled it requests the same
 verified workflow after eligible non-dry-run imports, native workspace
 migrations/exports, CODEX transfers or Full Auto, and applied GitHub cleanup.
 The pass waits for other mutating app jobs to finish. It never starts from
@@ -236,34 +262,11 @@ Among Stage 1 transfer modes, only Sync and Move retires the source, and only af
 
 ## Stage 2 Managed Workspace
 
-Use Stage 2 after the portal has preserved projects in a `CODEX PROJECTS` folder. Set the Stage 1 source and managed CSA-iEM root, scan the source, then choose selected projects or Full Auto.
-
-Stage 2 checks GitHub repository ID, canonical owner/name, default branch, archived state, remote HEAD, local status, and commit ancestry before it changes a canonical project. It automatically excludes the active CSA-iEM checkout and blocks dirty or staged destinations, dirty source merges into an existing project, duplicate identities, archived repositories, identity conflicts, and divergent or unverified history.
-
-New canonical projects are staged under `Import/Stage2`, verified, and promoted to `Code/Repos/<owner>/<repo>`. Existing clean projects receive only proven fast-forwards and additive missing-file healing. Reports are written to `Runtime/Reports/Stage2`.
-
-Optional controls can create a private empty GitHub repository without uploading files, prepare a `Runtime/Repos` mirror, create and test a source ZIP, keep or retire the intermediate folder, permanently delete it after two verification passes, clean the successful transaction, or open the managed project in Codex, Visual Studio Code, GitHub Copilot, Finder, or a devcontainer.
-
-```bash
-csa-iem stage2 --source "/path/to/CODEX PROJECTS" --managed-root "/path/to/CSA-iEM" --preflight --all
-csa-iem stage2 --source "/path/to/CODEX PROJECTS" --managed-root "/path/to/CSA-iEM" --apply --project "/path/to/project" --yes
-csa-iem stage2 --source "/path/to/CODEX PROJECTS" --managed-root "/path/to/CSA-iEM" --full-auto --yes
-```
+After a preservation copy, compare repository IDs, owner, default branch, local changes, history and Git dependencies. Stage 2 preflight can write reports under `Runtime/Reports/Stage2`. Keep all original and intermediate folders. The macOS script refuses permanent Stage 2 source deletion. Windows has different controls. Check the [platform instructions](https://github.com/WayneTechLab/CSA-iLEM/wiki/Installation-and-Updates) for your installed version.
 
 ## Stage 3 and Full Auto Lifecycle
 
-The Full Auto Lifecycle panel runs the selected Stage 1 transfer mode for Selected Projects or All Eligible Projects, requires a receipt from every project, sends only those verified destinations into Stage 2, and then preflights Stage 3 from the exact current-run receipts. The active CSA-iEM project is never part of All Eligible Projects.
-
-Choose Stage 1 ZIP, Stage 1 original deletion, Stage 2 on/off, Stage 2 ZIP, Stage 2 Keep/Retire/Delete, and Stage 3 Keep/Current Transaction/All Verified Temp independently. The lifecycle must be armed before execution.
-
-Stage 3 can also run by itself:
-
-```bash
-csa-iem stage3 --source "/path/to/CODEX PROJECTS" --managed-root "/path/to/CSA-iEM" --preflight --all --cleanup-all-verified-temp
-csa-iem stage3 --source "/path/to/CODEX PROJECTS" --managed-root "/path/to/CSA-iEM" --apply --receipt "/path/to/project.receipt" --delete-stage1-originals --yes --confirm-delete VERIFIED-STAGE3
-```
-
-Every permanent source action uses receipt validation, a fresh source-to-destination or tested-ZIP check, same-volume quarantine, a second check, and an explicit confirmation token. Stage 3 never removes canonical repositories, archives, reports, receipts, active CSA-iEM, failed transactions, or unreferenced temporary folders.
+Stage 3 reads receipts and can remove original folders, Stage 2 inputs and transaction data. Full Auto can chain multiple stages. Review the exact recorded paths and current identities before considering either action. If files differ, a worktree still needs its original, or the effective state roots cannot be confirmed, stop. Keep the logs, archives and both copies. [Review the transfer checklist](#before-moving-a-codex-project).
 
 ## Administrator Terminal
 

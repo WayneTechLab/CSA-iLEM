@@ -1,9 +1,19 @@
 # CSA-iEM Status
 
-Version baseline: `0.8.0`
-Updated: `2026-11-20`
+## Distribution status
 
-This file is the current production-status snapshot for `CSA-iEM`.
+| Item | Evidence |
+| --- | --- |
+| Source | [VERSION](./VERSION) is `0.8.0`. The wiki’s previous `0.7.0` baseline is historical. |
+| Published release | [0.2.3](https://github.com/WayneTechLab/CSA-iLEM/releases/tag/0.2.3) was the latest at review, with no attached installer assets. |
+| macOS | SwiftUI and CLI source. Public distribution still requires a reviewed Developer ID signature, notarization, stapled ticket, Gatekeeper acceptance and independent ZIP readback. |
+| Windows | PowerShell and tray source. No native Windows installer is published for this revision. |
+
+For a source install, see the [installer requirements](./README.md#remote-installer-requirements). Before moving projects, review [Codex state and rollback](./docs/Help-Center.md#before-moving-a-codex-project). Keep all originals, incomplete transfers and existing builds. Review of the CLI, GUI and older receipts has not established uniform protection for separately located Codex databases. Physical replication and automatic desktop-state migration have no release acceptance here.
+
+## Historical validation
+
+These results apply to the snapshots named below. Revalidate a candidate against its exact source revision, payload manifest and signed artifacts before distribution.
 
 Local acceptance (2026-11-20): the complete 15-stage release preflight passed
 with 196 Swift tests and no failures, a Swift release build, 173 payload
@@ -492,7 +502,7 @@ These items are currently tracked as working in the repo at the `0.8.0` baseline
 - safer split-root move staging compared to earlier partial-move behavior
 - export preview destination consistency
 - clearer partial-failure reporting in the GitHub admin panels for secrets, variables, branch protection, and rulesets
-- canonical macOS app replacement that removes stale app bundles and refreshes the single toolbar launcher
+- canonical macOS app replacement that preserves other app bundles for review and refreshes the single toolbar launcher
 - selected-root project discovery without a broad Codex-history scan
 - separate CODEX registry status for the selected active workspace, other linked local projects, unlinked disk discoveries, and unavailable registry reads
 - read-only per-project branch, local-change, and local `origin/main` ahead/behind/diverged status with a bounded parallel Git-check pool and no network fetch
