@@ -84,10 +84,38 @@ incomplete** when old roots remain; rescan after recovery or removal to obtain
 a fresh **Verified absent** result. See the bundled Help Center for the two
 review workflows and their preservation requirements.
 
-The shared catalog is `matrix-1.5` with 24 module tags. About identifies the
+The Mac source catalog is `matrix-1.6` with 26 module tags. About identifies the
 installed payload separately from the unchanged `0.8.0` version baseline.
 The packaged manifest fingerprint is a diagnostic aid; public signing,
 notarization, and release acceptance remain separate gates.
+
+## Build and installer boundaries
+
+The review environment is for inspection only. The build, launch, install,
+uninstall and release scripts reject either `CSA_IEM_REVIEW_ROOT` or
+`CSA_IEM_REVIEW_IDENTITY`, even if empty. These are optional refusal signals.
+They grant no access. An ordinary process with neither variable can still write.
+
+| Helper operation | Effect |
+| --- | --- |
+| `check`, `pin`, `match`, `prefix` | Inspect names by opening each directory component with no symlink following. `prefix` tolerates missing descendants. It proves nothing about a future creation. |
+| `ensure` | Calls `create_directories`. May create every missing directory in the supplied path. |
+| `reserve` | Attempts to create a private directory under an opened parent. An existing entry blocks creation. |
+| `promote` | Requests a descriptor-relative exclusive rename of the staged app. A failed post-check can follow a completed move. Preserve both locations for inspection. |
+
+An open directory descriptor keeps referring to the same object if it moves.
+It cannot keep the object inside an approved tree. A move away and back can
+escape both identity checks. Reopening a name can reach a different object.
+Separate scratch paths, private modes and exclusive final promotion do not
+constrain earlier writes by a child process.
+
+Keep native validation on hold until the approved encrypted workspace is
+independently verified and the entire process tree is confined. Include
+temporary directories, home, SwiftPM configuration, package and module caches,
+logs, staging, output, archive extraction, CLI links, profiles, launch agents,
+rollback and cleanup. Protect the ancestors against relocation, restrict all
+writes to disposable trees, deny reuse of existing outputs and validate those
+restrictions before running any build, installer, signing or packaging tool.
 
 ## Bundled Resources
 

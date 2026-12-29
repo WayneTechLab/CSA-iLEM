@@ -9685,6 +9685,12 @@ def verify_runtime_sources_before_retirement(
     return proof_path, proof_sha256
 
 
+def require_codex_state_context() -> None:
+    # Resume can replay retirement and replace old destinations. A saved
+    # transaction cannot attest to current effective state roots.
+    raise RecoveryError("Recovery apply held. Effective Codex home and SQLite roots are unverified.")
+
+
 def execute_global_retirement(
     group_results: Sequence[DestinationGroupResult],
     *,
@@ -9702,6 +9708,7 @@ def execute_global_retirement(
     runner_drain_proofs: dict[str, RunnerDrainProof],
     workspace_root_requirements: Sequence[WorkspaceRootRequirement],
 ) -> list[RetirementMove]:
+    require_codex_state_context()
     clear_verification_caches()
     all_items = [item for group in group_results for item in group.prepared]
     revalidate_runtime_roots_for_sources(
@@ -11111,6 +11118,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if argv is None and sys.argv[1:] == ["--self-test"]:
         return run_self_test()
     args = build_parser().parse_args(argv)
+    if args.apply or args.resume:
+        require_codex_state_context()
     if args.resume and (not args.apply or not args.transaction_id):
         raise RecoveryError("--resume requires --apply and an exact --transaction-id")
     if not 1 <= args.group_workers <= 2:

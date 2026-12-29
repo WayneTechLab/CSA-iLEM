@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Review mode is inspection only. Refuse before any temporary file, tool or
+# child process, including when just one of the two inputs is present.
+if [[ ${CSA_IEM_REVIEW_ROOT+x} || ${CSA_IEM_REVIEW_IDENTITY+x} ]]; then
+  printf '%s\n' 'Review workspace held. Native child-process paths are not contained.' >&2
+  exit 2
+fi
+
 # Evaluate only the profile-line builders against malicious path text. This
 # does not run install.sh or write a real user shell profile.
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"

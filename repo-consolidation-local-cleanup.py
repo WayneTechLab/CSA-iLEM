@@ -5750,6 +5750,12 @@ def journal_payload(
     }
 
 
+def require_codex_state_context() -> None:
+    # Legacy receipts and process environment cannot establish the effective
+    # Codex configuration of every writer. No token overrides this interlock.
+    raise CleanupError("Cleanup held. Effective Codex home and SQLite roots are unverified.")
+
+
 def execute_retirement(
     result: PreflightResult,
     managed_root: Path,
@@ -5757,6 +5763,7 @@ def execute_retirement(
     report_dir: Path,
     transaction: str,
 ) -> None:
+    require_codex_state_context()
     if result.errors:
         raise CleanupError("Apply was called with preflight blockers.")
     fresh_result = build_preflight(
@@ -6413,6 +6420,7 @@ def execute_deletion(
     recovery_transaction: str,
     final: dict[str, object],
 ) -> None:
+    require_codex_state_context()
     fresh_final, fresh_errors = deletion_preflight(
         plan,
         managed_root,
@@ -6821,6 +6829,7 @@ def execute_external_temp_cleanup(
     transaction: str,
     recovery_transaction: str,
 ) -> Path:
+    require_codex_state_context()
     payload, errors, _warnings = external_temp_cleanup_preflight(
         plan,
         managed_root,
@@ -7117,6 +7126,8 @@ def emit_preflight(payload: dict[str, object]) -> None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.apply or args.delete_external_temp or args.delete_local_quarantine:
+        require_codex_state_context()
     protected_checkouts = [absolute(path) for path in args.protected_checkout]
     for implicit in (ACTIVE_CHECKOUT, LAUNCH_CWD):
         if (implicit / ".git").exists() and implicit not in protected_checkouts:

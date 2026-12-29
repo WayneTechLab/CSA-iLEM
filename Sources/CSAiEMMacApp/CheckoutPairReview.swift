@@ -162,6 +162,7 @@ enum CheckoutPairReviewEngine {
     review: CheckoutPairReview, keepingPath: String, retiringPath: String,
     recoveryRoot: String, protectedRootPaths: [String], environment: [String: String]
   ) throws -> CheckoutRetirementReceipt {
+    try CodexStateRoots.requireLiveContext()
     let reviewAge = Date().timeIntervalSince(review.createdAt)
     guard review.canRetire, reviewAge >= 0, reviewAge < 1_800 else {
       throw failure("A fresh, unblocked pair review is required before retiring a checkout.")

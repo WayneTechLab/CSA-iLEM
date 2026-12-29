@@ -146,6 +146,55 @@ final class LocalSourceResidualsTests: XCTestCase {
     }
   }
 
+  func testFolderReviewIncludesHiddenEntriesButNeverOpensLinksOrReplacedFolders() throws {
+    try fixture { root in
+      let child = root.appendingPathComponent("workspace")
+      try write("test", at: root.appendingPathComponent(".hidden"))
+      for i in 0..<43 { try write("x", at: child.appendingPathComponent("item-\(i)")) }
+      try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("link"), withDestinationURL: child)
+      let path = root.resolvingSymlinksInPath().path
+      let review = try WorkspaceListing.read(root: path, route: [])
+      XCTAssertEqual(review.items.first?.name, "workspace")
+      XCTAssertEqual(review.filtered("HIDDEN").first?.bytes, 4)
+      let link = try XCTUnwrap(review.filtered("link").first)
+      XCTAssertFalse(link.selectable)
+      XCTAssertThrowsError(try WorkspaceListing.read(root: path, route: review.route + [link]))
+      let route = review.route + [try XCTUnwrap(review.items.first)]
+      let listing = try WorkspaceListing.read(root: path, route: route)
+      XCTAssertEqual(listing.items.count, 43)
+      XCTAssertEqual(listing.items.dropFirst(2 * WorkspaceListing.Snapshot.pageSize).count, 3)
+      try FileManager.default.moveItem(at: child, to: root.appendingPathComponent("prior"))
+      try FileManager.default.createDirectory(at: child, withIntermediateDirectories: false)
+      XCTAssertThrowsError(try WorkspaceListing.read(root: path, route: route))
+    }
+  }
+
+  func testMissingParentAndContradictorySavedEvidenceRemainUnverified() throws {
+    try fixture { root in
+      let path = root.appendingPathComponent("missing").path
+      let parentMissing = LocalSourceResidualScanner.inventory(rootPath: path + "/child")
+      XCTAssertEqual(parentMissing.classification, .unverified)
+      XCTAssertTrue(parentMissing.cleanupIncomplete)
+      let absent = LocalSourceResidualScanner.inventory(rootPath: path)
+      let different = LocalSourceResidualRecord(sourcePath: path + "-other", summary: absent)
+      XCTAssertFalse(different.verifiedAbsent)
+      XCTAssertEqual(different.reviewClassification, .unverified)
+      let encoded = try JSONEncoder().encode(absent)
+      var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+      for key in ["fileCount", "directoryCount", "errorCount", "logicalByteCount", "placeholderCount"] {
+        fields[key] = 1
+        let data = try JSONSerialization.data(withJSONObject: fields)
+        let contradictory = try JSONDecoder().decode(LocalSourceResidualSummary.self, from: data)
+        XCTAssertEqual(LocalSourceResidualRecord(sourcePath: path, summary: contradictory).reviewClassification, .unverified)
+        fields[key] = 0
+      }
+      let report = root.appendingPathComponent("duplicate.json")
+      let record = LocalSourceResidualRecord(sourcePath: path, summary: absent)
+      try LocalSourceResidualStore.save([record, record], to: report)
+      XCTAssertThrowsError(try LocalSourceResidualStore.load(from: report))
+    }
+  }
+
   func testDatalessMetadataFlagIsRecognizedWithoutReadingPayload() {
     XCTAssertTrue(LocalSourceResidualScanner.isDatalessFile(flags: 0x40000000))
     XCTAssertTrue(LocalSourceResidualScanner.isDatalessFile(flags: 0x40000002))

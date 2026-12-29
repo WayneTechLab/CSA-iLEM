@@ -1,23 +1,41 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Non-destructive release gate for the native CSA-iLEM repository.
-# This script never installs, launches, mutates, uploads, or deletes projects.
+# Review mode is inspection only. Refuse before any temporary file, tool or
+# child process, including when just one of the two inputs is present.
+if [[ ${CSA_IEM_REVIEW_ROOT+x} || ${CSA_IEM_REVIEW_IDENTITY+x} ]]; then
+  printf '%s\n' 'Review workspace held. Native child-process paths are not contained.' >&2
+  exit 2
+fi
+
+# This workflow builds code, launches tests and installs into temporary
+# profiles. Do not use it for a source-only review or an unapproved location.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT_DIR"
 
-echo "[1/15] Swift regression tests"
-swift test
+CSA_PATH_HELPER="$ROOT_DIR/csa_paths.py"
+source "$ROOT_DIR/csa_build_env.sh"
+csa_session "${CSA_IEM_SCRATCH_PATH:-$ROOT_DIR}"
+csa_swift_paths
+echo "[1/15] Synthetic helper regressions and Swift tests"
+for suite in test_drive_clone test_codex_live test_image_clone test_build_paths test_codex_relocation; do
+  /usr/bin/python3 -I -S -B "Tests/$suite.py"
+done
+csa_swift_recheck
+swift test "${CSA_SWIFT_FLAGS[@]}"
 
 echo "[2/15] Swift release build"
-swift build -c release
+csa_swift_recheck
+swift build "${CSA_SWIFT_FLAGS[@]}" -c release
 
 echo "[3/15] SYSTEMX plan validation"
 node .SYSTEMX/scripts/validate-10000-task-plan.mjs
 
 echo "[4/15] Shell syntax"
-bash -n CSA-iLEM.sh stage2-workspace.sh stage3-cleanup.sh install.sh uninstall.sh build-gui-app.sh install-remote.sh ".SYSTEMX/scripts/release-manifest-smoke.sh" ".SYSTEMX/scripts/github-live-readonly-smoke.sh" ".SYSTEMX/scripts/powershell-parse-smoke.sh" ".SYSTEMX/scripts/remote-install-live-smoke.sh" ".SYSTEMX/scripts/remote-install-trust-smoke.sh" ".SYSTEMX/scripts/validate-macos-release-tag.sh" ".SYSTEMX/scripts/macos-release-tag-smoke.sh" ".SYSTEMX/scripts/verify-firebase-apple-config.sh" ".SYSTEMX/scripts/install-cleanup-safety-smoke.sh" ".SYSTEMX/scripts/install-profile-escape-smoke.sh" ".SYSTEMX/scripts/public-macos-release-readiness.sh" ".SYSTEMX/scripts/package-public-macos-release.sh" ".SYSTEMX/scripts/public-macos-release-smoke.sh" ".SYSTEMX/scripts/stage2-reviewed-scope-smoke.sh"
+for script in run-gui.sh csa_build_env.sh CSA-iLEM.sh stage2-workspace.sh stage3-cleanup.sh install.sh uninstall.sh build-gui-app.sh install-remote.sh ".SYSTEMX/scripts/release-manifest-smoke.sh" ".SYSTEMX/scripts/github-live-readonly-smoke.sh" ".SYSTEMX/scripts/powershell-parse-smoke.sh" ".SYSTEMX/scripts/remote-install-live-smoke.sh" ".SYSTEMX/scripts/remote-install-trust-smoke.sh" ".SYSTEMX/scripts/validate-macos-release-tag.sh" ".SYSTEMX/scripts/macos-release-tag-smoke.sh" ".SYSTEMX/scripts/verify-firebase-apple-config.sh" ".SYSTEMX/scripts/install-cleanup-safety-smoke.sh" ".SYSTEMX/scripts/install-profile-escape-smoke.sh" ".SYSTEMX/scripts/public-macos-release-readiness.sh" ".SYSTEMX/scripts/package-public-macos-release.sh" ".SYSTEMX/scripts/public-macos-release-smoke.sh" ".SYSTEMX/scripts/stage2-reviewed-scope-smoke.sh"; do
+  bash -n "$script"
+done
 
 echo "[5/15] PowerShell static syntax"
 bash .SYSTEMX/scripts/powershell-parse-smoke.sh

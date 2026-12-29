@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Review mode is inspection only. Refuse before any temporary file, tool or
+# child process, including when just one of the two inputs is present.
+if [[ ${CSA_IEM_REVIEW_ROOT+x} || ${CSA_IEM_REVIEW_IDENTITY+x} ]]; then
+  printf '%s\n' 'Review workspace held. Native child-process paths are not contained.' >&2
+  exit 2
+fi
+
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 APP_NAME="CSA-iEM"
 APP_BUNDLE_IDENTIFIER="com.waynetechlab.csa-iem"
@@ -57,6 +64,12 @@ FILES=(
   "stage3-cleanup.sh"
   "repo-consolidation-recovery.py"
   "repo-consolidation-local-cleanup.py"
+  "csa_clone.py"
+  "csa_image.py"
+  "csa_relocation.py"
+  "csa_paths.py"
+  "csa_build_env.sh"
+  "csa_live.py"
   "CSA-iLEM-Open.sh"
   "build-gui-app.sh"
   "run-gui.sh"
@@ -720,6 +733,22 @@ EOF
   fi
 }
 
+verify_gui_payload() {
+  local candidate="$1"
+  local resources="$candidate/Contents/Resources"
+  local helper=""
+  is_owned_app_bundle "$candidate" || return 1
+  [[ ! -L "$candidate/Contents" && ! -L "$resources" && ! -L "$resources/CLI" ]] || return 1
+  [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$candidate/Contents/Info.plist")" == "$APP_VERSION" ]] || return 1
+  [[ -f "$resources/SHA256SUMS" && ! -L "$resources/SHA256SUMS" ]] || return 1
+  cmp -s "$INSTALL_DIR/SHA256SUMS" "$resources/SHA256SUMS" || return 1
+  for helper in csa_clone.py csa_image.py csa_relocation.py csa_live.py csa_paths.py csa_build_env.sh csa-iem VERSION SHA256SUMS; do
+    [[ -f "$resources/CLI/$helper" && ! -L "$resources/CLI/$helper" ]] || return 1
+    cmp -s "$INSTALL_DIR/$helper" "$resources/CLI/$helper" || return 1
+  done
+  [[ -x "$resources/CLI/csa-iem" ]] || return 1
+}
+
 install_gui_app_bundle() {
   local app_install_dir=""
   local build_dist_root=""
@@ -729,7 +758,8 @@ install_gui_app_bundle() {
   local staged_app=""
   local rollback_root=""
   local rollback_app=""
-  local build_log="${TMPDIR:-/tmp}/csa-iem-install-gui-build.log"
+  local build_log="$CSA_SESSION/install-build.log"
+  local app_key="" stage_key="" bundle_key=""
 
   if [[ "$INSTALL_GUI_APP" -ne 1 ]]; then
     return 0
@@ -747,82 +777,76 @@ install_gui_app_bundle() {
   fi
 
   info "Building native $APP_NAME.app for the menu-bar toolbar..."
-  build_dist_root="$(mktemp -d "${TMPDIR:-/tmp}/csa-iem-install-build.XXXXXX")" || return 1
+  build_dist_root="$(csa_path reserve "$CSA_SESSION" "$CSA_SESSION_KEY" build)" || return 1
   built_app="$build_dist_root/$APP_NAME.app"
-  if ! CSA_IEM_DIST_DIR="$build_dist_root" "$INSTALL_DIR/build-gui-app.sh" >"$build_log" 2>&1; then
-    rm -rf -- "$build_dist_root"
+  if ! (set -C; CSA_IEM_DIST_DIR="$build_dist_root" "$INSTALL_DIR/build-gui-app.sh" >"$build_log" 2>&1); then
     warn "GUI app build failed. See log: $build_log"
     tail -n 30 "$build_log" >&2 || true
     return 1
   fi
 
   if [[ ! -d "$built_app" ]]; then
-    rm -rf -- "$build_dist_root"
     warn "GUI builder finished but did not create $built_app."
     return 1
   fi
 
   app_install_dir="$(default_app_install_dir)"
-  mkdir -p "$app_install_dir" || return 1
+  csa_path ensure "$app_install_dir" || return 1
+  app_key="$(csa_path pin "$app_install_dir")" || return 1
   target_app="$app_install_dir/$APP_NAME.app"
-  app_stage_root="$(mktemp -d "$app_install_dir/.csa-iem-install.XXXXXX")" || return 1
+  app_stage_root="$(csa_path reserve "$app_install_dir" "$app_key" install)" || return 1
+  stage_key="$(csa_path pin "$app_stage_root")" || return 1
   staged_app="$app_stage_root/$APP_NAME.app"
   if ! ditto --norsrc "$built_app" "$staged_app"; then
-    rm -rf -- "$app_stage_root" "$build_dist_root"
     printf 'Could not stage the verified GUI bundle for installation: %s\n' "$staged_app" >&2
     return 1
   fi
-  if ! is_owned_app_bundle "$staged_app"; then
-    rm -rf -- "$app_stage_root" "$build_dist_root"
-    printf 'Staged GUI bundle has an unexpected identity: %s\n' "$staged_app" >&2
+  if ! verify_gui_payload "$staged_app"; then
+    printf 'Staged GUI identity or embedded helpers differ from the verified installation.\n' >&2
     return 1
   fi
-  rm -rf -- "$build_dist_root"
+  csa_path match "$app_stage_root" "$stage_key" || return 1
+  bundle_key="$(csa_path pin "$staged_app")" || return 1
   xattr -rc "$staged_app" >/dev/null 2>&1 || true
   if command -v codesign >/dev/null 2>&1; then
     if ! codesign --force --deep --sign - --timestamp=none "$staged_app" >/dev/null 2>&1 \
       || ! codesign --verify --deep --strict "$staged_app" >/dev/null 2>&1; then
-      rm -rf -- "$app_stage_root"
       printf 'Staged GUI bundle signature verification failed: %s\n' "$staged_app" >&2
       return 1
     fi
   fi
 
-  rollback_root="$(mktemp -d "$app_install_dir/.csa-iem-rollback.XXXXXX")" || return 1
+  rollback_root="$(csa_path reserve "$app_install_dir" "$app_key" pending)" || return 1
   rollback_app="$rollback_root/$APP_NAME.app"
   if [[ -e "$target_app" || -L "$target_app" ]] \
     && ! is_owned_app_bundle "$target_app"; then
-    rm -rf -- "$app_stage_root" "$rollback_root"
     printf 'Refusing to replace app bundle with unverified identity: %s\n' "$target_app" >&2
     return 1
   fi
   if ! stop_running_gui_instances "$target_app"; then
-    rm -rf -- "$app_stage_root" "$rollback_root"
     printf 'Could not safely replace %s while an older process is still running.\n' "$target_app" >&2
     return 1
   fi
   if [[ -e "$target_app" || -L "$target_app" ]]; then
     if ! mv -- "$target_app" "$rollback_app"; then
-      rm -rf -- "$app_stage_root" "$rollback_root"
       printf 'Could not preserve the currently installed GUI bundle: %s\n' "$target_app" >&2
       return 1
     fi
   fi
-  if ! mv -- "$staged_app" "$target_app"; then
+  if ! csa_path promote "$app_stage_root" "$stage_key" "$app_install_dir" "$app_key" "$bundle_key"; then
+    csa_path match "$app_install_dir" "$app_key" || return 1
     restore_prior_gui_app_bundle "$rollback_app" "$target_app" || true
-    rm -rf -- "$app_stage_root"
     rmdir -- "$rollback_root" >/dev/null 2>&1 || true
     printf 'Could not publish the staged GUI bundle: %s\n' "$target_app" >&2
     return 1
   fi
-  if command -v codesign >/dev/null 2>&1 \
-    && ! codesign --verify --deep --strict "$target_app" >/dev/null 2>&1; then
+  if ! verify_gui_payload "$target_app" || ! codesign --verify --deep --strict "$target_app" >/dev/null 2>&1; then
     mv -- "$target_app" "$app_stage_root/failed-$APP_NAME.app" \
       || warn "Failed GUI bundle remains at $target_app and needs review."
     restore_prior_gui_app_bundle "$rollback_app" "$target_app" || true
     rmdir -- "$app_stage_root" >/dev/null 2>&1 || true
     rmdir -- "$rollback_root" >/dev/null 2>&1 || true
-    printf 'Installed GUI bundle signature verification failed. Review the retained prior and failed bundles before retrying: %s\n' "$target_app" >&2
+    printf 'Installed GUI payload or signature verification failed. Review the retained prior and failed bundles before retrying: %s\n' "$target_app" >&2
     return 1
   fi
   rmdir -- "$app_stage_root" >/dev/null 2>&1 || true
@@ -1122,10 +1146,6 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 1
 fi
 
-if [[ "$BOOTSTRAP_DEPS" -eq 1 ]]; then
-  bootstrap_dependencies
-fi
-
 if ! command -v shasum >/dev/null 2>&1; then
   printf 'shasum is required to verify the install payload.\n' >&2
   exit 1
@@ -1135,7 +1155,17 @@ if ! (cd "$SCRIPT_DIR" && shasum -a 256 -c --strict SHA256SUMS >/dev/null); then
   exit 1
 fi
 
+CSA_PATH_HELPER="$SCRIPT_DIR/csa_paths.py"
+source "$SCRIPT_DIR/csa_build_env.sh"
+install_outputs=("$INSTALL_ROOT" "$BIN_DIR" "$HOME")
+if [[ "$INSTALL_GUI_APP" -eq 1 ]]; then
+  install_outputs+=("$(default_app_install_dir)" "${CSA_IEM_GUI_BUILD_DIR:-$INSTALL_ROOT}" "${CSA_IEM_SCRATCH_PATH:-$INSTALL_ROOT}")
+fi
+if [[ "$BOOTSTRAP_DEPS" -eq 1 ]]; then install_outputs+=("$DEVCONTAINER_NPM_PREFIX"); fi
+csa_session "${install_outputs[@]}"
+if [[ "$BOOTSTRAP_DEPS" -eq 1 ]]; then bootstrap_dependencies; fi
 validate_install_root
+INSTALL_KEY="$(csa_path pin "$INSTALL_ROOT")"
 FINAL_INSTALL_DIR="$INSTALL_ROOT/$APP_VERSION"
 INSTALL_DIR="$FINAL_INSTALL_DIR"
 
@@ -1147,13 +1177,9 @@ if [[ -e "$INSTALL_DIR" || -L "$INSTALL_DIR" ]] \
   printf 'Refusing to replace unrecognized install-root entry: %s\n' "$INSTALL_DIR" >&2
   exit 1
 fi
-STAGED_INSTALL_DIR="$(mktemp -d "$INSTALL_ROOT/.csa-iem-install-stage.XXXXXX")"
-cleanup_unpromoted_stage() {
-  if [[ -n "$STAGED_INSTALL_DIR" && -d "$STAGED_INSTALL_DIR" ]]; then
-    rm -rfx -- "$STAGED_INSTALL_DIR"
-  fi
-}
-trap cleanup_unpromoted_stage EXIT
+BIN_KEY="$(csa_path pin "$BIN_DIR")"
+STAGED_INSTALL_DIR="$(csa_path reserve "$INSTALL_ROOT" "$INSTALL_KEY" install)"
+INSTALL_STAGE_KEY="$(csa_path pin "$STAGED_INSTALL_DIR")"
 INSTALL_DIR="$STAGED_INSTALL_DIR"
 
 for file_name in "${FILES[@]}"; do
@@ -1170,7 +1196,7 @@ for dir_name in "${DIRS[@]}"; do
     printf 'Missing install directory: %s\n' "$dir_name" >&2
     exit 1
   fi
-  rm -rf "$INSTALL_DIR/$dir_name"
+  [[ ! -e "$INSTALL_DIR/$dir_name" && ! -L "$INSTALL_DIR/$dir_name" ]] || exit 1
   mkdir -p "$(dirname "$INSTALL_DIR/$dir_name")"
   cp -R "$SCRIPT_DIR/$dir_name" "$INSTALL_DIR/$dir_name"
 done
@@ -1208,6 +1234,8 @@ if ! verify_staged_install "$STAGED_INSTALL_DIR"; then
 fi
 
 INSTALL_DIR="$FINAL_INSTALL_DIR"
+csa_path match "$INSTALL_ROOT" "$INSTALL_KEY"
+csa_path match "$STAGED_INSTALL_DIR" "$INSTALL_STAGE_KEY"
 if ! prepare_current_install_version; then
   printf 'Could not preserve the previous install before promotion.\n' >&2
   exit 1
@@ -1225,6 +1253,8 @@ if ! install_gui_app_bundle; then
   exit 1
 fi
 
+csa_path match "$INSTALL_ROOT" "$INSTALL_KEY"
+csa_path match "$BIN_DIR" "$BIN_KEY"
 ln -sfn "$INSTALL_DIR" "$INSTALL_ROOT/current"
 
 for command_name in "${COMMANDS[@]}"; do

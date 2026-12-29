@@ -1362,6 +1362,7 @@ private enum AppDestination: String, CaseIterable, Identifiable {
   case projects
   case codexPortal
   case projectBackups
+  case driveClone
   case localFiles
   case cleanup
   case workspace
@@ -1388,6 +1389,7 @@ private enum AppDestination: String, CaseIterable, Identifiable {
     case .projects: return "Projects"
     case .codexPortal: return "CODEX ~ GPT PORTAL"
     case .projectBackups: return "Project Backups"
+    case .driveClone: return "Drive Cloning"
     case .localFiles: return "Local Files"
     case .cleanup: return "Cleanup"
     case .workspace: return "Workspace"
@@ -1424,6 +1426,8 @@ private enum AppDestination: String, CaseIterable, Identifiable {
       return "Discover Codex workspaces, preserve project data, and transfer one or many projects through a verified workflow."
     case .projectBackups:
       return "Back up one project or a complete local workflow through the same import, index, merge, verify, archive, and recovery stages."
+    case .driveClone:
+      return "Clone files on separate external APFS drives. Physical APFS replication unavailable."
     case .localFiles:
       return "Move workspace roots, export selected projects, and back up local data to another location or external drive."
     case .cleanup:
@@ -1461,6 +1465,7 @@ private enum AppDestination: String, CaseIterable, Identifiable {
     case .projects: return "shippingbox"
     case .codexPortal: return "terminal"
     case .projectBackups: return "externaldrive.badge.timemachine"
+    case .driveClone: return "externaldrive.fill.badge.plus"
     case .localFiles: return "folder.badge.gearshape"
     case .cleanup: return "trash"
     case .workspace: return "internaldrive"
@@ -1487,6 +1492,7 @@ private enum AppDestination: String, CaseIterable, Identifiable {
     case .projects: return DashboardTheme.deepBlue
     case .codexPortal: return DashboardTheme.success
     case .projectBackups: return DashboardTheme.deepBlue
+    case .driveClone: return DashboardTheme.warning
     case .localFiles: return DashboardTheme.warning
     case .cleanup: return DashboardTheme.warning
     case .workspace: return DashboardTheme.success
@@ -1509,7 +1515,7 @@ private enum AppDestination: String, CaseIterable, Identifiable {
     case .brandSystem: return "Brand-System.md"
     case .macOSNotes: return "macOS-App-Notes.md"
     case .projectInfo: return "PROJECT-INFO.md"
-    case .home, .jobs, .incidents, .issues, .githubAccount, .githubBilling, .imports, .projects, .codexPortal, .projectBackups, .localFiles, .cleanup, .workspace, .settings, .about: return nil
+    case .home, .jobs, .incidents, .issues, .githubAccount, .githubBilling, .imports, .projects, .codexPortal, .projectBackups, .driveClone, .localFiles, .cleanup, .workspace, .settings, .about: return nil
     }
   }
 
@@ -1525,7 +1531,7 @@ private enum AppDestination: String, CaseIterable, Identifiable {
   }
 }
 
-private let workspaceDestinations: [AppDestination] = [.home, .jobs, .incidents, .issues, .githubAccount, .githubBilling, .imports, .projects, .codexPortal, .projectBackups, .localFiles, .cleanup, .workspace, .settings, .about]
+private let workspaceDestinations: [AppDestination] = [.home, .jobs, .incidents, .issues, .githubAccount, .githubBilling, .imports, .projects, .codexPortal, .projectBackups, .driveClone, .localFiles, .cleanup, .workspace, .settings, .about]
 private let knowledgeDestinations: [AppDestination] = [.helpCenter, .terms, .security, .brandSystem, .macOSNotes, .projectInfo]
 
 @MainActor
@@ -3693,7 +3699,7 @@ final class CleanupViewModel: ObservableObject {
         sourceResiduals = try LocalSourceResidualStore.load(from: URL(fileURLWithPath: sourceResidualsFile))
       }
       if !sourceResiduals.isEmpty {
-        sourceResidualStatus = "Loaded \(sourceResiduals.filter { $0.summary.cleanupIncomplete }.count) unresolved source folder(s). Scan again to verify current files."
+        sourceResidualStatus = "Loaded \(sourceResiduals.filter { $0.needsReview }.count) unresolved source folder(s). Scan again to verify current files."
       }
     } catch {
       sourceResidualStatus = "Saved leftover report could not be read: \(error.localizedDescription)"
@@ -4446,6 +4452,12 @@ final class CleanupViewModel: ObservableObject {
   }
 
   func cleanReviewedTransferArtifacts() {
+    guard !CodexStateRoots.held else {
+      artifactCleanupStatus = CodexStateRoots.holdMessage
+      artifactCleanupStatusKind = .warning
+      artifactCleanupArmed = false
+      return
+    }
     guard !hasLocalMutationInProgress, artifactCleanupArmed, let review = artifactCleanupReview,
           let saved = artifactCleanupSession, saved.phase == "reviewed", saved.reviewID == review.id, review.canApply else { return }
     let jobID = createJob(kind: "Artifact Cleanup", title: "Preserve and clean staging folders", target: "\(review.items.count) folders", detail: "Saving recovery pointers before preservation…", initialState: .running)
@@ -4679,6 +4691,13 @@ final class CleanupViewModel: ObservableObject {
   }
 
   private func startAutomaticArtifactCleanup(parents: [PendingArtifactParentJob]) {
+    guard !CodexStateRoots.held else {
+      artifactCleanupStatus = CodexStateRoots.holdMessage
+      artifactCleanupStatusKind = .warning
+      parents.forEach { finishJob(id: $0.id, state: .cleanupIncomplete,
+                                  detail: $0.detail + " " + artifactCleanupStatus, allowArtifactCleanup: false) }
+      return
+    }
     guard artifactCleanupSession?.phase != "applying" else {
       artifactCleanupStatus = "Verify Interrupted Cleanup before another automatic batch can start."
       artifactCleanupStatusKind = .warning
@@ -4721,7 +4740,7 @@ final class CleanupViewModel: ObservableObject {
             self.reconcileVerifiedArtifactIncidents(freshRemainingPaths: [])
             for parent in parents {
               let parentPaths = Set(parent.residualSources.map(\.sourcePath))
-              let sourcesRemain = residuals.contains { parentPaths.contains($0.sourcePath) && $0.summary.cleanupIncomplete }
+              let sourcesRemain = residuals.contains { parentPaths.contains($0.sourcePath) && $0.needsReview }
               let state = TransferArtifactAutomation.completionState(requested: parent.state, artifactFailures: false, originalResidualsRemain: sourcesRemain)
               self.finishJob(id: parent.id, state: state, detail: parent.detail + " " + self.artifactCleanupStatus, allowArtifactCleanup: false)
             }
@@ -4765,7 +4784,7 @@ final class CleanupViewModel: ObservableObject {
           if !hasFailures { self.reconcileVerifiedArtifactIncidents(freshRemainingPaths: remainingPaths) }
           for parent in parents {
             let parentPaths = Set(parent.residualSources.map(\.sourcePath))
-            let sourcesRemain = originalResiduals.contains { parentPaths.contains($0.sourcePath) && $0.summary.cleanupIncomplete }
+            let sourcesRemain = originalResiduals.contains { parentPaths.contains($0.sourcePath) && $0.needsReview }
             let state = TransferArtifactAutomation.completionState(requested: parent.state, artifactFailures: hasFailures, originalResidualsRemain: sourcesRemain)
             self.finishJob(id: parent.id, state: state, detail: parent.detail + " " + self.artifactCleanupStatus, allowArtifactCleanup: false)
           }
@@ -4872,10 +4891,10 @@ final class CleanupViewModel: ObservableObject {
             return
           }
           self.checkoutPairReview = review
-          self.checkoutReviewStatus = review.canRetire
+          self.checkoutReviewStatus = CodexStateRoots.held ? CodexStateRoots.holdMessage : review.canRetire
             ? "Comparison complete. Review both repository IDs, local changes, and file differences. The other checkout can be preserved in recovery after you arm retirement."
             : "Comparison needs attention: " + review.blockers.joined(separator: " ")
-          self.checkoutReviewStatusKind = review.canRetire ? .ready : .warning
+          self.checkoutReviewStatusKind = review.canRetire && !CodexStateRoots.held ? .ready : .warning
           self.finishJob(id: jobID, state: review.canRetire ? .succeeded : .failed, detail: self.checkoutReviewStatus)
         }
       } catch {
@@ -4891,6 +4910,12 @@ final class CleanupViewModel: ObservableObject {
   }
 
   func retireReviewedCheckout() {
+    guard !CodexStateRoots.held else {
+      checkoutReviewStatus = CodexStateRoots.holdMessage
+      checkoutReviewStatusKind = .warning
+      checkoutRetirementArmed = false
+      return
+    }
     guard !hasLocalMutationInProgress, checkoutRetirementArmed, let review = checkoutPairReview, review.canRetire else { return }
     let keeper = normalizeWorkspacePath(checkoutKeeperPath)
     let other = normalizeWorkspacePath(checkoutOtherPath)
@@ -4986,7 +5011,7 @@ final class CleanupViewModel: ObservableObject {
     sourceResiduals = merged.values.sorted { $0.sourcePath < $1.sourcePath }
     do {
       try LocalSourceResidualStore.save(sourceResiduals, to: URL(fileURLWithPath: sourceResidualsFile))
-      sourceResidualStatus = "Report saved. \(sourceResiduals.filter { $0.summary.cleanupIncomplete }.count) source folder(s) need review."
+      sourceResidualStatus = "Report saved. \(sourceResiduals.filter { $0.needsReview }.count) source folder(s) need review."
     } catch {
       sourceResidualStatus = "Leftovers detected, but the report could not be saved: \(error.localizedDescription)"
       sourceResidualReportHasWarnings = true
@@ -5126,8 +5151,8 @@ final class CleanupViewModel: ObservableObject {
         self.isScanningSourceResiduals = false
         self.sourceResidualReportHasWarnings = !completedWarnings.isEmpty
         self.recordSourceResiduals(completedRecords)
-        let unresolved = self.sourceResiduals.filter { $0.summary.cleanupIncomplete }.count
-        let summary = "Scan finished: \(unresolved) unresolved source folder(s), \(completedRecords.filter { $0.summary.cleanupComplete }.count) removed source(s) verified absent."
+        let unresolved = self.sourceResiduals.filter { $0.needsReview }.count
+        let summary = "Scan finished: \(unresolved) unresolved source folder(s), \(completedRecords.filter { $0.verifiedAbsent }.count) removed source(s) verified absent."
         if completedRecords.isEmpty { self.sourceResidualStatus = summary }
         if !completedWarnings.isEmpty { self.sourceResidualStatus += " " + completedWarnings.prefix(5).joined(separator: " ") }
         self.finishJob(id: jobID, state: unresolved > 0 || !completedWarnings.isEmpty ? .cleanupIncomplete : .succeeded, detail: summary + " " + completedWarnings.prefix(5).joined(separator: " "))
@@ -6741,6 +6766,11 @@ final class CleanupViewModel: ObservableObject {
   }
 
   private func runStage3InTerminal(action: String) {
+    guard !CodexStateRoots.held else {
+      codexLifecycleStatus = CodexStateRoots.holdMessage
+      codexLifecycleSafetyArmed = false
+      return
+    }
     guard !refuseDuringVerifiedMaintenance() else { return }
     guard !isCodexPortalBusy else {
       codexLifecycleStatus = "Wait for the active project scan, preflight, or lifecycle run to finish before starting Stage 3."
@@ -6812,6 +6842,11 @@ final class CleanupViewModel: ObservableObject {
   }
 
   private func runStage2InTerminal(action: String, fullAuto: Bool) {
+    guard stage2SourceRetention == .keep || !CodexStateRoots.held else {
+      stage2Status = CodexStateRoots.holdMessage
+      stage2SafetyArmed = false
+      return
+    }
     guard !refuseDuringVerifiedMaintenance() else { return }
     guard !isCodexPortalBusy else {
       stage2Status = "Wait for the active project scan, preflight, or lifecycle run to finish before starting Stage 2."
@@ -7103,6 +7138,9 @@ final class CleanupViewModel: ObservableObject {
         projects: projects,
         outputRoot: outputRoot,
         mode: codexTransferMode,
+        environment: baseEnvironment(),
+        includeGit: codexIncludeGitMetadata,
+        deleteOriginals: false,
         resumeExisting: codexTransferMode.writesDestination && (codexAutoResumeExisting || codexTransferMode.requiresExistingDestinationMerge)
       )
       if codexRearmGitMain && !codexIncludeGitMetadata && codexTransferMode.writesDestination,
@@ -7244,6 +7282,11 @@ final class CleanupViewModel: ObservableObject {
   }
 
   private func validateCodexLifecycleConfiguration() -> Bool {
+    if CodexStateRoots.held && (codexTransferMode.removesSource || codexLifecycleDeleteStage1Originals ||
+        codexLifecycleCleanupScope != .none || (codexLifecycleRunStage2 && stage2SourceRetention != .keep)) {
+      codexLifecycleStatus = CodexStateRoots.holdMessage
+      return false
+    }
     if codexSmartScanMode == .yolo {
       codexLifecycleStatus = "YOLO mode is limited to a non-destructive Stage 1 Backup or Copy. Use Fast Index or Full Verification before Stage 2, Stage 3, source retirement, or Full Auto."
       return false
@@ -7311,6 +7354,9 @@ final class CleanupViewModel: ObservableObject {
         projects: projects,
         outputRoot: outputRoot,
         mode: codexTransferMode,
+        environment: baseEnvironment(),
+        includeGit: codexIncludeGitMetadata,
+        deleteOriginals: runLifecycle && codexLifecycleDeleteStage1Originals,
         resumeExisting: codexTransferMode.writesDestination && (codexAutoResumeExisting || codexTransferMode.requiresExistingDestinationMerge)
       )
     } catch {
@@ -7465,6 +7511,7 @@ final class CleanupViewModel: ObservableObject {
           outcome.receiptPath = try Self.writeCodexStage1Receipt(
             project: project,
             outcome: outcome,
+            environment: environment,
             transferPlan: plan,
             outputRoot: outputRoot,
             mode: mode,
@@ -7624,6 +7671,9 @@ final class CleanupViewModel: ObservableObject {
     environment: [String: String]
   ) throws -> String {
     let stage1Receipts = outcomes.compactMap(\.receiptPath)
+    if deleteStage1Originals || cleanupScope != .none || (runStage2 && sourceRetention != .keep) {
+      try CodexStateRoots.requireLiveContext()
+    }
     guard stage1Receipts.count == outcomes.count else {
       throw NSError(domain: appTitle, code: 1, userInfo: [NSLocalizedDescriptionKey: "Stage 1 finished without a receipt for every project; later stages were not started."])
     }
@@ -8762,7 +8812,7 @@ final class CleanupViewModel: ObservableObject {
 
   func prepareIssueDraft(for incident: CSAiEMIncident) {
     selectedIssueTemplateID = "incident"
-    issueDraftTitle = "[CSA-iEM] \(incident.title)"
+    issueDraftTitle = CSAiEMIncidentClassifier.issueTitle(for: incident)
     issueDraftBody = CSAiEMIncidentClassifier.redactedIssueDraft(for: incident)
     issueDraftLabels = "csa-iem,incident"
     issueWriteArmed = false
@@ -10018,10 +10068,29 @@ final class CleanupViewModel: ObservableObject {
   }
 
   func resolveIncident(_ incident: CSAiEMIncident, note: String = "Resolved from CSA-iEM Jobs and Incidents.") {
-    guard let index = incidents.firstIndex(where: { $0.id == incident.id }) else { return }
-    incidents[index].state = .resolved
-    incidents[index].resolution = note
-    CSAiEMIncidentStore.save(incidents, to: incidentsFile)
+    updateIncident(incident, state: .resolved, note: note)
+  }
+
+  func reopenIncident(_ incident: CSAiEMIncident) {
+    updateIncident(incident, state: .open, note: incident.resolution)
+  }
+
+  private func updateIncident(_ incident: CSAiEMIncident, state: CSAiEMIncidentState, note: String?) {
+    guard state != incident.state, incidents.filter({ $0.id == incident.id }).count == 1,
+          let index = incidents.firstIndex(of: incident),
+          CSAiEMIncidentStore.load(from: incidentsFile) == incidents else {
+      jobCenterStatus = "Incident evidence has changed or is unavailable. Reopen the current history to review it."
+      return
+    }
+    var updated = incidents
+    updated[index].state = state
+    updated[index].resolution = note
+    CSAiEMIncidentStore.save(updated, to: incidentsFile)
+    guard CSAiEMIncidentStore.load(from: incidentsFile) == updated else {
+      jobCenterStatus = "Could not verify the saved incident change. Review local history."
+      return
+    }
+    incidents = updated
   }
 
   func clearResolvedIncidents() {
@@ -10109,10 +10178,10 @@ final class CleanupViewModel: ObservableObject {
   }
 
   func canRetryIncident(_ incident: CSAiEMIncident) -> Bool {
-    guard incident.state == .open else { return false }
+    guard incident.state == .open, incidents.filter({ $0.id == incident.id }) == [incident] else { return false }
     let route = TransferArtifactIncidentReconciliation.retryRoute(for: incident,
       artifactSessionApplying: artifactCleanupSession?.phase == "applying")
-    return route != .existingRetry || backgroundJobs.contains(where: { $0.id == incident.jobID })
+    return route != .existingRetry || CSAiEMIncidentClassifier.matchedJob(for: incident, in: backgroundJobs) != nil
   }
 
   func retryIncident(_ incident: CSAiEMIncident) {
@@ -10129,7 +10198,7 @@ final class CleanupViewModel: ObservableObject {
     case .scanOldSourceLeftovers:
       scanOldSourceLeftovers()
     case .existingRetry:
-      if let job = backgroundJobs.first(where: { $0.id == incident.jobID }) { retryJob(job) }
+      if let job = CSAiEMIncidentClassifier.matchedJob(for: incident, in: backgroundJobs) { retryJob(job) }
     }
   }
 
@@ -12174,9 +12243,11 @@ final class CleanupViewModel: ObservableObject {
       (home as NSString).appendingPathComponent("Projects"),
       (home as NSString).appendingPathComponent("Code"),
       (home as NSString).appendingPathComponent("CODEX PROJECTS"),
-      (home as NSString).appendingPathComponent(".codex/worktrees"),
       (home as NSString).appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs/Documents")
     ]
+    if let location = CodexDiscoveryHome(environment: environment, fallback: home) {
+      candidates.append(location.worktrees)
+    }
 
     if let volumeNames = try? fm.contentsOfDirectory(atPath: "/Volumes") {
       for volumeName in volumeNames where !volumeName.hasPrefix(".") {
@@ -12373,8 +12444,9 @@ final class CleanupViewModel: ObservableObject {
     // scoped to those folders, so parsing session history first only wastes
     // time and can block on large or cloud-backed JSONL files. History is a
     // fallback when no folder has been selected.
-    if scanRoots.isEmpty {
-      let codexSessionsRoot = NSString(string: "~/.codex/sessions").expandingTildeInPath
+    if scanRoots.isEmpty,
+       let location = CodexDiscoveryHome(environment: environment, fallback: NSHomeDirectory()) {
+      let codexSessionsRoot = location.sessions
       if let enumerator = fm.enumerator(
         at: URL(fileURLWithPath: codexSessionsRoot, isDirectory: true),
         includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey],
@@ -12629,12 +12701,10 @@ final class CleanupViewModel: ObservableObject {
       linkedRootPaths: [],
       activeRootPaths: []
     )
-    let home = environment["HOME"] ?? NSHomeDirectory()
-    let configuredCodexHome = environment["CODEX_HOME"]?.trimmingCharacters(in: .whitespacesAndNewlines)
-    let codexHome = configuredCodexHome?.isEmpty == false
-      ? NSString(string: configuredCodexHome!).expandingTildeInPath
-      : (home as NSString).appendingPathComponent(".codex")
-    let statePath = (codexHome as NSString).appendingPathComponent(".codex-global-state.json")
+    guard let location = CodexDiscoveryHome(environment: environment, fallback: NSHomeDirectory()) else {
+      return unavailable
+    }
+    let statePath = location.registry
 
     guard let data = try? Data(contentsOf: URL(fileURLWithPath: statePath), options: .mappedIfSafe),
           let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -13143,6 +13213,9 @@ final class CleanupViewModel: ObservableObject {
     projects: [CodexProjectEntry],
     outputRoot: String,
     mode: CodexProjectTransferMode,
+    environment: [String: String],
+    includeGit: Bool,
+    deleteOriginals: Bool,
     resumeExisting: Bool
   ) throws -> [String: String] {
     let fm = FileManager.default
@@ -13152,6 +13225,11 @@ final class CleanupViewModel: ObservableObject {
     // Resolve physical aliases before the write probe or any staging directory
     // is created. A lexical comparison misses Code/Repos -> Import links.
     for project in projects {
+      try CodexPathSafety.protectHome(environment: environment, source: project.path, output: outputRoot,
+                                      preservingOnly: !deleteOriginals && (mode == .copy || mode == .backupOnly))
+      if mode.removesSource || deleteOriginals {
+        try CodexPathSafety.requireRetirable(project, path: project.path, includeGit: includeGit)
+      }
       try CodexPathSafety.validate(sourcePath: project.path, destinationPath: outputRoot)
     }
     try fm.createDirectory(atPath: outputRoot, withIntermediateDirectories: true, attributes: nil)
@@ -13925,6 +14003,7 @@ final class CleanupViewModel: ObservableObject {
   private nonisolated static func writeCodexStage1Receipt(
     project: CodexProjectEntry,
     outcome: CodexProjectTransferOutcome,
+    environment: [String: String],
     transferPlan: CodexTransferPlan,
     outputRoot: String,
     mode: CodexProjectTransferMode,
@@ -13942,6 +14021,22 @@ final class CleanupViewModel: ObservableObject {
     let receiptPath = (receiptDirectory as NSString)
       .appendingPathComponent("\(timestampStamp())-\(safeName)-\(UUID().uuidString).receipt")
     let repository = casedCodexGitHubRepositoryIdentifier(project.remoteURL) ?? ""
+    // A selected-scope byte match cannot establish Git independence. A
+    // backup with no destination or a missing source cannot clear this gate.
+    let eligible: Bool
+    if let source = outcome.currentSourcePath, let destination = outcome.destinationPath {
+      do {
+        try CodexPathSafety.protectHome(environment: environment, source: source, output: destination,
+                                        preservingOnly: false)
+        try CodexPathSafety.requireRetirable(project, path: source, includeGit: includeGit)
+        try CodexPathSafety.requireRetirable(project, path: destination, includeGit: includeGit)
+        eligible = true
+      } catch {
+        eligible = false
+      }
+    } else {
+      eligible = false
+    }
     let values: [(String, String)] = [
       ("format", "1"),
       ("stage", "1"),
@@ -13960,7 +14055,7 @@ final class CleanupViewModel: ObservableObject {
       ("include_finder", includeFinderMetadata ? "1" : "0"),
       ("include_dependencies", includeDependencies ? "1" : "0"),
       ("content_verification", "full-checksum"),
-      ("deletion_eligible", (!project.hasGit || includeGit) ? "1" : "0"),
+      ("deletion_eligible", eligible ? "1" : "0"),
       ("zip_authoritative", "0"),
       ("cleanup_owner", "stage3"),
       ("plan", transferPlan.planPath),
@@ -14015,8 +14110,12 @@ final class CleanupViewModel: ObservableObject {
     let destination = destinationPath
     // Preflight evidence can become stale while an index or backup is built.
     // Recheck the actual folders before entering any transfer write path.
+    try CodexPathSafety.protectHome(environment: environment, source: project.path, output: outputRoot,
+                                    preservingOnly: mode == .copy || mode == .backupOnly)
     try CodexPathSafety.validate(sourcePath: project.path, destinationPath: outputRoot)
     if let destination {
+      try CodexPathSafety.protectHome(environment: environment, source: project.path, output: destination,
+                                      preservingOnly: mode == .copy)
       try CodexPathSafety.validate(sourcePath: project.path, destinationPath: destination)
     }
     if mode.performsBidirectionalSync,
@@ -14200,6 +14299,10 @@ final class CleanupViewModel: ObservableObject {
 
         if mode.removesSource {
           try CodexPathSafety.validate(sourcePath: project.path, destinationPath: destination)
+          try CodexPathSafety.protectHome(environment: environment, source: project.path, output: destination,
+                                          preservingOnly: false)
+          try CodexPathSafety.requireRetirable(project, path: project.path, includeGit: includeGit)
+          try CodexPathSafety.requireRetirable(project, path: destination, includeGit: includeGit)
           let parkedSource = project.path + ".csa-iem-source-\(stamp)"
           try fm.moveItem(atPath: project.path, toPath: parkedSource)
           parkedSourcePath = parkedSource
@@ -15282,6 +15385,10 @@ final class CleanupViewModel: ObservableObject {
 
     if mode.removesSource {
       try CodexPathSafety.validate(sourcePath: project.path, destinationPath: destination)
+      try CodexPathSafety.protectHome(environment: environment, source: project.path, output: destination,
+                                      preservingOnly: false)
+      try CodexPathSafety.requireRetirable(project, path: project.path, includeGit: includeGit)
+      try CodexPathSafety.requireRetirable(project, path: destination, includeGit: includeGit)
       let parkedSource = project.path + ".csa-iem-source-\(stamp)"
       try fm.moveItem(atPath: project.path, toPath: parkedSource)
       currentSourcePath = parkedSource
@@ -17757,6 +17864,7 @@ private struct CodexDecisionReviewPanel: View {
 
 struct ContentView: View {
   @ObservedObject private var model: CleanupViewModel
+  @StateObject private var driveClone = DriveCloneModel()
   @State private var selectedDestination: AppDestination = .home
   @State private var isMenuVisible = true
   @State private var showLaunchWarning = false
@@ -17797,7 +17905,13 @@ struct ContentView: View {
             }
           )
 
-          if let activeOperationLabel = model.activeOperationLabel {
+          if driveClone.running {
+            ActivityStrip(title: driveClone.mode == .apfs ? "APFS eligibility review only" :
+                            (driveClone.mode == .simulation ? "In-memory simulation" :
+                               (driveClone.mode == .image ? "Offline image workflow" : "File clone workflow")),
+                          detail: "Keep the app open. Stop from Drive Cloning to preserve the partial result.",
+                          isIndeterminate: true)
+          } else if let activeOperationLabel = model.activeOperationLabel {
             ActivityStrip(
               title: activeOperationLabel,
               detail: model.isRunningLocalFileOperation ? "The app is working in the background. Keep this window open to follow the operation." : "The app is checking local or connected services. You can continue browsing other pages.",
@@ -17815,6 +17929,7 @@ struct ContentView: View {
                 .frame(width: 320)
 
                 pageContainer(for: detailWidth, usesSidebar: canUseSidebarMenu)
+                  .disabled(driveClone.running && selectedDestination != .driveClone)
                   .frame(maxWidth: .infinity, alignment: .topLeading)
               }
             }
@@ -17827,6 +17942,7 @@ struct ContentView: View {
                 }
 
                 pageContainer(for: detailWidth, usesSidebar: canUseSidebarMenu)
+                  .disabled(driveClone.running && selectedDestination != .driveClone)
                   .frame(maxWidth: .infinity, alignment: .topLeading)
               }
             }
@@ -17846,6 +17962,9 @@ struct ContentView: View {
     .frame(minWidth: 760, minHeight: 640)
     .preferredColorScheme(.dark)
     .tint(DashboardTheme.link)
+    .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+      driveClone.stop()
+    }
     .onAppear {
       let shouldShowWarning = !model.appSettings.firstRunComplete
       showLaunchWarning = shouldShowWarning
@@ -17903,6 +18022,15 @@ struct ContentView: View {
           codexPortalPage(for: width, usesSidebar: usesSidebar)
         case .projectBackups:
           projectBackupPage(for: width, usesSidebar: usesSidebar)
+        case .driveClone:
+          DashboardShell {
+            WorkspaceToolbarStrip(destination: .driveClone, menuVisible: isMenuVisible, usesSidebar: usesSidebar) {
+              isMenuVisible.toggle()
+            }
+            DriveClonePanel(model: driveClone, otherOperation: model.activeOperationLabel != nil ||
+              model.isRunningCheckoutOperation || model.isRunningArtifactCleanup || model.isRunningCodexTransfer)
+            CodexAppBridgePanel(workspace: model, clone: driveClone)
+          }
         case .localFiles:
           localFilesPage(for: width, usesSidebar: usesSidebar)
         case .cleanup:
@@ -18315,11 +18443,11 @@ struct ContentView: View {
           }
           .buttonStyle(DashboardButtonStyle(tint: DashboardTheme.deepBlue, bordered: true))
           .disabled(!model.canRetryIncident(incident))
-          Button(incident.state == .resolved ? "Resolved" : "Mark resolved") {
-            model.resolveIncident(incident)
+          Button(incident.state == .resolved ? "Reopen incident" : "Mark resolved") {
+            if incident.state == .resolved { model.reopenIncident(incident) }
+            else { model.resolveIncident(incident) }
           }
           .buttonStyle(DashboardButtonStyle(tint: DashboardTheme.success, bordered: true))
-          .disabled(incident.state == .resolved)
           Button("Copy issue draft") {
             model.copyIncidentDraft(incident)
           }
@@ -19303,6 +19431,7 @@ struct ContentView: View {
       }
 
       codexFlowDashboard(for: width)
+      CodexRelocationPanel()
 
       if width >= 1450 {
         HStack(alignment: .top, spacing: 18) {
@@ -20339,6 +20468,9 @@ struct ContentView: View {
         transferArtifactCleanupPanel
         sourceResidualsPanel
         checkoutReviewPanel
+        let roots = model.profileRootSummary
+        let paths = [roots.codeRoot, roots.importRoot, roots.runtimeRoot]
+        WorkspaceFolderReview(roots: paths).id(paths)
         if width >= 1500 {
           HStack(alignment: .top, spacing: 18) {
             VStack(alignment: .leading, spacing: 18) {
@@ -20982,7 +21114,7 @@ struct ContentView: View {
   private var quickStartPanel: some View {
     PanelCard(title: "Quick Start", subtitle: "Move into the exact page you need instead of working from one crowded dashboard.") {
       LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 10)], spacing: 10) {
-        ForEach([AppDestination.githubAccount, .githubBilling, .projects, .codexPortal, .projectBackups, .jobs, .localFiles, .cleanup, .workspace, .settings]) { destination in
+        ForEach([AppDestination.githubAccount, .githubBilling, .projects, .codexPortal, .projectBackups, .jobs, .driveClone, .localFiles, .cleanup, .workspace, .settings]) { destination in
           DestinationShortcutTile(destination: destination, isSelected: selectedDestination == destination) {
             selectedDestination = destination
           }
@@ -22358,12 +22490,13 @@ struct ContentView: View {
           }
         }
         if model.artifactCleanupSession?.phase == "reviewed" {
+          if CodexStateRoots.held { Text(CodexStateRoots.holdMessage).foregroundStyle(DashboardTheme.warning) }
           Toggle("I reviewed the comparisons and want to preserve and remove these extra entries", isOn: $model.artifactCleanupArmed)
             .toggleStyle(.switch)
-            .disabled(!review.canApply || model.hasLocalMutationInProgress)
+            .disabled(CodexStateRoots.held || !review.canApply || model.hasLocalMutationInProgress)
           Button("Preserve & Clean Reviewed Folders") { model.cleanReviewedTransferArtifacts() }
             .buttonStyle(DashboardButtonStyle(tint: DashboardTheme.warning, bordered: true))
-            .disabled(!review.canApply || !model.artifactCleanupArmed || model.hasLocalMutationInProgress)
+            .disabled(CodexStateRoots.held || !review.canApply || !model.artifactCleanupArmed || model.hasLocalMutationInProgress)
         }
         Button("Reveal Review Report") { model.revealArtifactPath(review.evidencePath) }
       } else if !model.localProjectTransferArtifacts.isEmpty {
@@ -22472,13 +22605,14 @@ struct ContentView: View {
         ForEach(review.blockers, id: \.self) { Text($0).font(.system(size: 12)).foregroundStyle(DashboardTheme.warning) }
         Text("Reviewed \(review.createdAt.formatted()). Every file, hidden entry, dependency, link, and Git metadata entry is included. The keeper is preserved. GitHub repositories and branches are unaffected by local retirement.")
           .font(.system(size: 12)).foregroundStyle(DashboardTheme.muted)
+        if CodexStateRoots.held { Text(CodexStateRoots.holdMessage).foregroundStyle(DashboardTheme.warning) }
         Toggle("I reviewed the identities and want to preserve the other checkout in recovery", isOn: $model.checkoutRetirementArmed)
           .toggleStyle(.switch)
-          .disabled(!review.canRetire || model.isRunningCheckoutOperation)
+          .disabled(CodexStateRoots.held || !review.canRetire || model.isRunningCheckoutOperation)
         HStack(spacing: 10) {
           Button("Retire Other Checkout to Recovery") { model.retireReviewedCheckout() }
             .buttonStyle(DashboardButtonStyle(tint: DashboardTheme.warning, bordered: true))
-            .disabled(!review.canRetire || !model.checkoutRetirementArmed || model.isRunningCheckoutOperation)
+            .disabled(CodexStateRoots.held || !review.canRetire || !model.checkoutRetirementArmed || model.isRunningCheckoutOperation)
           Button("Reveal Comparison Evidence") { model.revealCheckoutReviewEvidence() }
         }
       }
@@ -22537,22 +22671,22 @@ struct ContentView: View {
           .disabled(model.isScanningSourceResiduals)
       }
       BannerCard(
-        title: model.sourceResidualReportHasWarnings ? "Leftover audit needs attention" : "\(model.sourceResiduals.filter { $0.summary.cleanupIncomplete }.count) unresolved source folder(s)",
+        title: model.sourceResidualReportHasWarnings ? "Leftover audit needs attention" : "\(model.sourceResiduals.filter { $0.needsReview }.count) unresolved source folder(s)",
         detail: model.sourceResidualStatus,
-        kind: model.isScanningSourceResiduals ? .running : (model.sourceResidualReportHasWarnings || model.sourceResiduals.contains(where: { $0.summary.cleanupIncomplete })) ? .warning : .ready
+        kind: model.isScanningSourceResiduals ? .running : (model.sourceResidualReportHasWarnings || model.sourceResiduals.contains(where: { $0.needsReview })) ? .warning : .ready
       )
       ForEach(Array(model.sourceResiduals.sorted { lhs, rhs in
-        if lhs.summary.cleanupIncomplete != rhs.summary.cleanupIncomplete { return lhs.summary.cleanupIncomplete }
+        if lhs.needsReview != rhs.needsReview { return lhs.needsReview }
         return lhs.sourcePath < rhs.sourcePath
       }.prefix(20))) { record in
         VStack(alignment: .leading, spacing: 5) {
           Text(record.sourcePath).font(.system(size: 12, weight: .semibold)).textSelection(.enabled)
-          Text(record.summary.cleanupComplete
+          Text(record.verifiedAbsent
             ? "Verified absent · \(record.scannedAt.formatted())"
-            : "\(record.summary.classification.rawValue) · \(record.summary.fileCount) files · \(record.summary.directoryCount) folders · \(record.summary.symlinkCount) links · \(record.summary.placeholderCount) cloud placeholders · \(record.summary.state.rawValue) · \(record.scannedAt.formatted())")
+            : "\(record.reviewClassification.rawValue) · \(record.summary.fileCount) files · \(record.summary.directoryCount) folders · \(record.summary.symlinkCount) links · \(record.summary.placeholderCount) cloud placeholders · \(record.summary.state.rawValue) · \(record.scannedAt.formatted())")
             .font(.system(size: 12)).foregroundStyle(DashboardTheme.muted)
           if let destination = record.destinationPath { Text("Destination: \(destination)").font(.system(size: 12)).textSelection(.enabled) }
-          if record.summary.cleanupIncomplete {
+          if record.needsReview {
             Text(record.summary.remainingPathSample.joined(separator: "\n")).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
             ForEach(record.summary.errors + record.summary.truncationReasons, id: \.self) { Text($0).font(.system(size: 11)).foregroundStyle(DashboardTheme.warning) }
             Button("Reveal Old Source") { model.revealSourceResidual(record) }

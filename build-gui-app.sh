@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Review mode is inspection only. Refuse before any temporary file, tool or
+# child process, including when just one of the two inputs is present.
+if [[ ${CSA_IEM_REVIEW_ROOT+x} || ${CSA_IEM_REVIEW_IDENTITY+x} ]]; then
+  printf '%s\n' 'Review workspace held. Native child-process paths are not contained.' >&2
+  exit 2
+fi
+
 SOURCE_PATH="${BASH_SOURCE[0]}"
 while [[ -h "$SOURCE_PATH" ]]; do
   SOURCE_DIR="$(cd -P -- "$(dirname -- "$SOURCE_PATH")" && pwd)"
@@ -13,10 +20,6 @@ GUI_TARGET="CSAiEMMacApp"
 APP_VERSION="$(sed -n '1p' "$SCRIPT_DIR/VERSION" 2>/dev/null || printf '0.0.0')"
 DIST_DIR="${CSA_IEM_DIST_DIR:-$SCRIPT_DIR/dist}"
 DIST_APP_DIR="$DIST_DIR/$APP_NAME.app"
-SCRATCH_ID="$(printf '%s' "$SCRIPT_DIR" | shasum | awk '{print $1}')"
-SCRATCH_PATH="${CSA_IEM_SCRATCH_PATH:-${TMPDIR:-/tmp}/csa-iem-swiftpm-$SCRATCH_ID}"
-BUILD_ROOT="${CSA_IEM_GUI_BUILD_DIR:-${TMPDIR:-/tmp}/csa-iem-gui-$SCRATCH_ID}"
-APP_DIR="$BUILD_ROOT/$APP_NAME.app"
 FIREBASE_NOTICES_SHA256="58f4e26863cad96b7879783d031f767298cb2a9e15cfe0c56e06f4a8626bbdf0"
 
 CLI_FILES=(
@@ -26,6 +29,12 @@ CLI_FILES=(
   "stage3-cleanup.sh"
   "repo-consolidation-recovery.py"
   "repo-consolidation-local-cleanup.py"
+  "csa_clone.py"
+  "csa_image.py"
+  "csa_relocation.py"
+  "csa_paths.py"
+  "csa_build_env.sh"
+  "csa_live.py"
   "CSA-iLEM-Open.sh"
   "csa-ilem"
   "csa-ilem-open"
@@ -67,6 +76,7 @@ RESOURCE_FILES=(
 
 HELP_FILES=(
   "docs/Help-Center.md"
+  "docs/Drive-Cloning.md"
   "docs/Brand-System.md"
   "docs/macOS-App-Notes.md"
   "docs/Windows-11-Notes.md"
@@ -85,8 +95,8 @@ Usage:
 
 Environment:
   CSA_IEM_SCRATCH_PATH   Override the SwiftPM scratch directory.
-  CSA_IEM_GUI_BUILD_DIR  Override the temporary app build directory.
-  CSA_IEM_DIST_DIR       Override the published bundle output directory.
+  CSA_IEM_GUI_BUILD_DIR  Parent for a fresh, private staging folder.
+  CSA_IEM_DIST_DIR       Output directory. Existing bundles are preserved.
 EOF
 }
 
@@ -112,6 +122,11 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 1
 fi
 
+if [[ -e "$DIST_APP_DIR" || -L "$DIST_APP_DIR" || -L "$DIST_DIR" ]]; then
+  echo "Existing app or linked output directory. Select fresh build and distribution paths." >&2
+  exit 1
+fi
+
 if ! command -v swift >/dev/null 2>&1; then
   echo "Swift is required to build the $APP_NAME GUI." >&2
   echo "Install Xcode Command Line Tools or Xcode, then try again." >&2
@@ -131,10 +146,23 @@ if ! (cd "$SCRIPT_DIR" && shasum -a 256 -c --strict SHA256SUMS >/dev/null); then
   exit 1
 fi
 
+CSA_PATH_HELPER="$SCRIPT_DIR/csa_paths.py"
+source "$SCRIPT_DIR/csa_build_env.sh"
+csa_session "$DIST_DIR" "${CSA_IEM_GUI_BUILD_DIR:-$DIST_DIR}" "${CSA_IEM_SCRATCH_PATH:-$DIST_DIR}"
+csa_swift_paths
+BUILD_ROOT="${CSA_IEM_GUI_BUILD_DIR:-$CSA_SESSION/bundles}"
+csa_path ensure "$DIST_DIR" "$BUILD_ROOT"
+DIST_KEY="$(csa_path pin "$DIST_DIR")"
+BUILD_KEY="$(csa_path pin "$BUILD_ROOT")"
 echo "Building $GUI_TARGET..."
-swift build --scratch-path "$SCRATCH_PATH" -c release --package-path "$SCRIPT_DIR" --product "$GUI_TARGET"
+csa_swift_recheck
+swift build "${CSA_SWIFT_FLAGS[@]}" -c release --package-path "$SCRIPT_DIR" --product "$GUI_TARGET"
 
-BIN_DIR="$(swift build --scratch-path "$SCRATCH_PATH" -c release --package-path "$SCRIPT_DIR" --product "$GUI_TARGET" --show-bin-path)"
+csa_swift_recheck
+BIN_DIR="$(swift build "${CSA_SWIFT_FLAGS[@]}" -c release --package-path "$SCRIPT_DIR" --product "$GUI_TARGET" --show-bin-path)"
+csa_swift_recheck
+[[ "$BIN_DIR" == "$SCRATCH_PATH/"* ]] || { echo 'Swift product directory escaped scratch.' >&2; exit 1; }
+csa_path check "$BIN_DIR"
 BIN_PATH="$BIN_DIR/$GUI_TARGET"
 
 if [[ ! -x "$BIN_PATH" ]]; then
@@ -162,9 +190,7 @@ if [[ "$firebase_notices_hash" != "$FIREBASE_NOTICES_SHA256" ]]; then
   exit 1
 fi
 
-rm -rf "$BUILD_ROOT"
-mkdir -p "$BUILD_ROOT"
-rm -rf "$APP_DIR"
+APP_DIR="$(csa_path reserve "$BUILD_ROOT" "$BUILD_KEY" stage)/$APP_NAME.app"
 mkdir -p \
   "$APP_DIR/Contents/MacOS" \
   "$APP_DIR/Contents/Resources/CLI" \
@@ -212,7 +238,7 @@ done
 cp -R "$SCRIPT_DIR/assets/." "$APP_DIR/Contents/Resources/assets/"
 
 if command -v iconutil >/dev/null 2>&1; then
-  tmp_iconset_dir="$(mktemp -d "${TMPDIR:-/tmp}/csa-iem-iconset.XXXXXX")"
+  tmp_iconset_dir="$(csa_path reserve "$CSA_SESSION" "$CSA_SESSION_KEY" stage)"
   mkdir -p "$tmp_iconset_dir/AppIcon.iconset"
   cp "$SCRIPT_DIR/assets/AppIcon.appiconset/appicon-16x16@1x.png" "$tmp_iconset_dir/AppIcon.iconset/icon_16x16.png"
   cp "$SCRIPT_DIR/assets/AppIcon.appiconset/appicon-16x16@2x.png" "$tmp_iconset_dir/AppIcon.iconset/icon_16x16@2x.png"
@@ -227,7 +253,6 @@ if command -v iconutil >/dev/null 2>&1; then
   if ! iconutil -c icns "$tmp_iconset_dir/AppIcon.iconset" -o "$APP_DIR/Contents/Resources/AppIcon.icns" >/dev/null 2>&1; then
     echo "Warning: failed to generate AppIcon.icns with iconutil." >&2
   fi
-  rm -rf "$tmp_iconset_dir"
 fi
 
 chmod +x \
@@ -314,18 +339,15 @@ if command -v codesign >/dev/null 2>&1; then
   fi
 fi
 
-# Documents may be iCloud/File Provider-backed. Publish a clean copy only
-# after signing so Finder metadata cannot invalidate the bundle mid-build.
-for stale_app in \
-  "$DIST_DIR/$APP_NAME "*".app" \
-  "$DIST_DIR/CSA-iLEM "*".app" \
-  "$DIST_DIR/$APP_NAME-"*".app" \
-  "$DIST_DIR/CSA-iLEM-"*".app"; do
-  [[ -e "$stale_app" ]] || continue
-  rm -rf -- "$stale_app"
-done
-rm -rf "$DIST_APP_DIR"
+# Never clean a caller-supplied directory or reuse a previous bundle. Verify
+# the final copy before making it available under the canonical app name.
+FINAL_APP_DIR="$DIST_APP_DIR"
+PENDING_DIR="$(csa_path reserve "$DIST_DIR" "$DIST_KEY" pending)"
+PENDING_KEY="$(csa_path pin "$PENDING_DIR")"
+DIST_APP_DIR="$PENDING_DIR/$APP_NAME.app"
 ditto --norsrc "$APP_DIR" "$DIST_APP_DIR"
+csa_path match "$PENDING_DIR" "$PENDING_KEY"
+APP_KEY="$(csa_path pin "$DIST_APP_DIR")"
 xattr -rc "$DIST_APP_DIR" >/dev/null 2>&1 || true
 if command -v codesign >/dev/null 2>&1; then
   if ! codesign --force --deep --sign - --timestamp=none "$DIST_APP_DIR" >/dev/null 2>&1 \
@@ -362,10 +384,18 @@ if [[ "$(shasum -a 256 "$DIST_APP_DIR/Contents/Resources/Firebase-Apple-SDK-NOTI
 fi
 
 echo
+for helper in csa_clone.py csa_image.py csa_relocation.py csa_live.py csa_paths.py csa_build_env.sh csa-iem SHA256SUMS; do
+  cmp -s "$SCRIPT_DIR/$helper" "$DIST_APP_DIR/Contents/Resources/CLI/$helper" || {
+    echo "GUI helper differs from the reviewed payload. Preserved staged bundle at $DIST_APP_DIR" >&2
+    exit 1
+  }
+done
+# Only the final rename uses two bound descriptors with Darwin RENAME_EXCL.
+csa_path promote "$PENDING_DIR" "$PENDING_KEY" "$DIST_DIR" "$DIST_KEY" "$APP_KEY"
 echo "$APP_NAME GUI bundle created:"
-echo "  $DIST_APP_DIR"
+echo "  $FINAL_APP_DIR"
 echo "SwiftPM scratch path:"
 echo "  $SCRATCH_PATH"
 echo
 echo "Open it with:"
-echo "  open '$APP_DIR'"
+echo "  open '$FINAL_APP_DIR'"

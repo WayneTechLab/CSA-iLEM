@@ -1,12 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Review mode is inspection only. Refuse before any temporary file, tool or
+# child process, including when just one of the two inputs is present.
+if [[ ${CSA_IEM_REVIEW_ROOT+x} || ${CSA_IEM_REVIEW_IDENTITY+x} ]]; then
+  printf '%s\n' 'Review workspace held. Native child-process paths are not contained.' >&2
+  exit 2
+fi
+
 # Disposable macOS lifecycle smoke test. It never targets /Applications,
 # ~/Applications, the real shell profile, LaunchAgents, or a user project.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/csa-iem-lifecycle.XXXXXX")"
-trap 'rm -rf -- "$TEST_ROOT"' EXIT
+CSA_PATH_HELPER="$ROOT_DIR/csa_paths.py"
+source "$ROOT_DIR/csa_build_env.sh"
+csa_session
+TEST_ROOT="$CSA_SESSION"
+export HOME="$TEST_ROOT/home" CFFIXED_USER_HOME="$TEST_ROOT/home"
+csa_path ensure "$HOME"
 
 INSTALL_ROOT="$TEST_ROOT/install-root"
 BIN_DIR="$TEST_ROOT/bin"
@@ -81,6 +92,10 @@ echo "[4/7] canonical GUI bundle identity and signature"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_DIR/CSA-iEM.app/Contents/Info.plist")" = "com.waynetechlab.csa-iem"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_DIR/CSA-iEM.app/Contents/Info.plist")" = "$(sed -n '1p' "$ROOT_DIR/VERSION")"
 codesign --verify --deep --strict "$APP_DIR/CSA-iEM.app"
+for helper in csa_clone.py csa_image.py csa_relocation.py csa_live.py csa_paths.py csa_build_env.sh csa-iem VERSION SHA256SUMS; do
+  cmp "$ROOT_DIR/$helper" "$APP_DIR/CSA-iEM.app/Contents/Resources/CLI/$helper"
+done
+cmp "$ROOT_DIR/SHA256SUMS" "$APP_DIR/CSA-iEM.app/Contents/Resources/SHA256SUMS"
 
 echo "[5/7] isolated uninstall"
 bash "$ROOT_DIR/uninstall.sh" --install-root "$INSTALL_ROOT" --bin-dir "$BIN_DIR"
@@ -99,3 +114,4 @@ case "$INSTALL_ROOT:$BIN_DIR:$APP_DIR" in
 esac
 
 echo "PASS: isolated install/update/uninstall, canonical-only GUI, and signature lifecycle smoke"
+printf 'Retained disposable lifecycle evidence in %s\n' "$TEST_ROOT"

@@ -166,31 +166,46 @@ enum CSAiEMIncidentClassifier {
     return fatalMarkers.contains(where: normalized.contains) ? .fatal : .recoverable
   }
 
+  // Only app-owned text and typed classifications may leave the incident view.
+  // Even titles, job IDs, checkpoints and saved guidance can contain private text.
+  static func issueTitle(for incident: CSAiEMIncident) -> String {
+    let area: String
+    switch incident.evidence.stage {
+    case "stage-1-index": area = "Index"
+    case "stage-2-reconciliation": area = "Reconciliation"
+    case "stage-3-cleanup": area = "Cleanup"
+    default: area = "Workspace"
+    }
+    return "[CSA-iEM] \(area) · \(incident.severity.label)"
+  }
+
   static func redactedIssueDraft(for incident: CSAiEMIncident) -> String {
-    let detail = redact(incident.detail)
-    let target = redact(incident.target)
-    let resolution = incident.resolution.map(redact) ?? "Not resolved"
+    let guidance = incident.severity == .fatal
+      ? "Review the local blocker and preserve both endpoints before considering another attempt."
+      : "Review the original job and confirm its current state in the app."
     return """
-    ## CSA-iEM incident: \(incident.title)
+    ## \(issueTitle(for: incident))
 
-    - Severity: \(incident.severity.label)
-    - State: \(incident.state == .resolved ? "resolved" : "open")
-    - Kind: \(incident.kind)
-    - Target: \(target.isEmpty ? "(not provided)" : target)
-    - Job ID: \(incident.jobID)
+    The incident is \(incident.state == .resolved ? "resolved" : "open").
+    \(guidance)
 
-    ### Correlated evidence
-    \(incident.evidence.summaryLines.joined(separator: "\n"))
+    ### Local evidence
+    [REDACTED] Job details, identifiers, storage paths, logs and resolution notes stay in the app.
 
-    ### Detail
-    \(detail)
-
-    ### Resolution
-    \(resolution)
-
-    ### Safety boundary
-    This draft was generated locally from redacted job evidence. It contains no credentials, prompt content, or raw conversation data. Review it before handing it to GitHub Issues.
+    ### Reproduction
+    Add steps using disposable data and review this draft before sharing it.
     """
+  }
+
+  static func matchedJob(for incident: CSAiEMIncident, in jobs: [BackgroundJobEntry]) -> BackgroundJobEntry? {
+    let matches = jobs.filter { $0.id == incident.jobID }
+    guard incident.state == .open, !incident.jobID.isEmpty, matches.count == 1,
+          let job = matches.first, job.kind == incident.kind, job.title == incident.title,
+          job.target == incident.target, job.detail == incident.detail, job.finishedAt != nil,
+          job.state == .failed || job.state == .cleanupIncomplete || job.state == .cancelled else {
+      return nil
+    }
+    return job
   }
 
   private static func value(after label: String, in detail: String) -> String? {
@@ -200,17 +215,6 @@ enum CSAiEMIncidentClassifier {
           let range = Range(match.range(at: 1), in: detail) else { return nil }
     let value = String(detail[range]).trimmingCharacters(in: .whitespacesAndNewlines)
     return value.isEmpty ? nil : value
-  }
-
-  private static func redact(_ value: String) -> String {
-    var result = value
-    let home = NSString(string: "~").expandingTildeInPath
-    if !home.isEmpty {
-      result = result.replacingOccurrences(of: home, with: "~")
-    }
-    result = result.replacingOccurrences(of: #"(?i)(token|password|secret|authorization)\s*[:=]\s*[^\s,;]+"#, with: "$1=[REDACTED]", options: .regularExpression)
-    result = result.replacingOccurrences(of: #"/Users/[^/\s]+"#, with: "~/[USER]", options: .regularExpression)
-    return result
   }
 }
 

@@ -140,7 +140,7 @@ Actions:
                                 project files are not uploaded.
   --repo-visibility private|public
                                 New repositories are private by default.
-  --retire-sources              Move completed Stage 1 folders into _temp after verify.
+  --retire-sources              Held until Codex home and SQLite roots are verified.
   --delete-sources              Rejected: permanent cleanup belongs to Stage 3.
   --confirm-delete VALUE        Retained only for CLI compatibility; never authorizes
                                 Stage 2 to permanently delete a source.
@@ -4200,7 +4200,10 @@ write_stage2_receipt() {
     printf 'git_ref_namespace=%s\n' "$CURRENT_GIT_REF_NAMESPACE"
     printf 'zip_authoritative=0\n'
     printf 'cleanup_owner=stage3\n'
-    printf 'stage3_cleanup_eligible=%s\n' "$cleanup_eligible"
+    # Keep all content and Git evidence checks above. None of them establish
+    # the effective sqlite_home of the Codex process that owns this data.
+    printf 'stage3_cleanup_eligible=0\n'
+    printf 'codex_state_protection=unverified\n'
     printf 'final_stage2_proof=manifest-representatives-and-git-snapshot-verified\n'
     printf 'verified_at=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     printf 'detail=%s\n' "$detail"
@@ -4224,7 +4227,15 @@ device_id() {
   fi
 }
 
+require_stage2_state_context() {
+  # Environment values alone cannot rule out a configuration override.
+  # No trusted launch-context provider is available in this source revision.
+  warn "Stage 2 retirement held. Effective Codex home and SQLite roots are unverified."
+  return 1
+}
+
 retire_stage1_source() {
+  require_stage2_state_context || return 1
   local source="$1"
   local destination="$2"
   local slug="$3"
@@ -4704,6 +4715,9 @@ main() {
   local receipts_parent=""
 
   parse_args "$@"
+  if [[ "$RETIRE_SOURCES" -eq 1 ]]; then
+    require_stage2_state_context || return 1
+  fi
   [[ "$REPO_VISIBILITY" == "private" || "$REPO_VISIBILITY" == "public" ]] || die "Repository visibility must be private or public."
   [[ "$DELETE_SOURCES" -ne 1 ]] || die "Stage 2 permanent source deletion is disabled; use receipt-linked Stage 3 cleanup."
   case "$OPEN_WITH" in ""|codex|code|copilot|finder|devcontainer) ;; *) die "Unknown --open application: $OPEN_WITH" ;; esac

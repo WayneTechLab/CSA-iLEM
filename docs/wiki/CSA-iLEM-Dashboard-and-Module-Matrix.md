@@ -2,8 +2,8 @@
 
 Status: primary native macOS dashboard contract
 Version: 0.8.0
-Matrix revision: matrix-1.5
-Updated: 2026-10-31
+Matrix revision: matrix-1.6
+Updated: 2026-12-29
 
 ## Purpose
 
@@ -54,7 +54,20 @@ When an operator reports a broken surface:
 
 ## Current local review and recovery modules
 
-Matrix 1.5 contains 24 stable tags. `feature.checkout-review` identifies
+Matrix 1.6 contains 26 stable tags. `feature.drive-cloning` covers file
+copying, offline raw images, eligibility review for external APFS data
+volumes and an in-memory simulator. Simulation results stay out of live evidence.
+Physical APFS replication is unavailable. `bridge.codex-mcp` separates
+standalone assessment from requests to the running Mac window. Live requests
+use MCP stdio, a local macOS message port and the window's child pipes.
+Caller identity is unverified. Each summary requires its own approval.
+Native integration awaits an isolated build and tests.
+
+The `feature.codex` panel also offers a synthetic relocation rehearsal. It
+keeps projected Git links and session lookups separate from the original
+metadata. No real Codex home migration is available.
+
+`feature.checkout-review` identifies
 Checkout Review & Recovery in Projects and Local Files: live GitHub repository
 identity and file comparison, separate local-history findings, complete
 physical manifests, recoverable retirement, and guarded restoration.

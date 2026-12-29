@@ -1,6 +1,65 @@
 import Darwin
 import Foundation
 
+/// Only the effective configuration of the relevant Codex launch can establish
+/// that sqlite_home is absent. An empty environment or a missing config file
+/// never establishes that fact. The app does not obtain such evidence yet.
+enum CodexStateRoots {
+  enum Configuration: Sendable {
+    case unavailable
+    case verifiedAbsent
+    case resolved(String)
+  }
+
+  static let holdMessage = "Retirement and cleanup are on hold. The effective Codex home and SQLite location have not been verified. Preserve originals and partial copies."
+
+  /// This source has no trusted launcher capture. No command-line option,
+  /// environment variable, simulation result or old receipt enables retirement.
+  static var liveConfiguration: Configuration { .unavailable }
+  static var held: Bool {
+    if case .unavailable = liveConfiguration { return true }
+    return false
+  }
+
+  static func requireLiveContext() throws {
+    if held { throw CodexPathSafety.ValidationError.stateUnknown }
+  }
+
+  /// Pure precedence calculation. A configuration path must already have
+  /// been resolved by Codex. Never use the GUI's cwd for a relative env value.
+  static func resolve(home: String, configuration: Configuration, sqliteEnvironment: String?,
+                      launchDirectory: String?) throws -> [String] {
+    func absolute(_ raw: String) throws -> String {
+      guard raw.hasPrefix("/"), raw.count > 1, raw.utf8.count <= 4096,
+            raw.rangeOfCharacter(from: .controlCharacters) == nil,
+            raw.trimmingCharacters(in: .whitespacesAndNewlines) == raw,
+            !raw.dropFirst().split(separator: "/", omittingEmptySubsequences: false)
+              .contains(where: { $0 == "." || $0 == ".." || $0.isEmpty }) else {
+        throw CodexPathSafety.ValidationError.stateUnknown
+      }
+      return raw
+    }
+    let base = try absolute(home)
+    let database: String
+    switch configuration {
+    case .unavailable: throw CodexPathSafety.ValidationError.stateUnknown
+    case .resolved(let path): database = try absolute(path)
+    case .verifiedAbsent:
+      guard let value = sqliteEnvironment else { return [base] }
+      if value.hasPrefix("/") {
+        database = try absolute(value)
+      } else {
+        guard let cwd = launchDirectory, !value.isEmpty, !value.hasPrefix("~"),
+              value == value.trimmingCharacters(in: .whitespacesAndNewlines) else {
+          throw CodexPathSafety.ValidationError.stateUnknown
+        }
+        database = try absolute(absolute(cwd) + "/" + value)
+      }
+    }
+    return database == base ? [base] : [base, database]
+  }
+}
+
 enum CodexPathSafety {
   enum ValidationError: LocalizedError {
     case invalidPath
@@ -8,11 +67,20 @@ enum CodexPathSafety {
     case unsafeRoot(String)
     case unreadablePath(String)
     case overlappingRoots(String, String)
+    case protectedHome
+    case sourceStillNeeded
+    case stateUnknown
 
     var errorDescription: String? {
       switch self {
       case .invalidPath:
         return "Choose absolute source and destination folder paths without dot components."
+      case .protectedHome:
+        return "Keep Codex home, history and database files outside project transfers. Live Codex relocation is unavailable."
+      case .stateUnknown:
+        return CodexStateRoots.holdMessage
+      case .sourceStillNeeded:
+        return "Keep the original. Active projects, linked Git storage, missing Git metadata or uncertain paths prevent retirement. Use a separate preservation copy."
       case .unavailableSource(let path):
         return "The Codex source folder is unavailable: \(path). Mount or choose it before transfer."
       case .unsafeRoot(let path):
@@ -39,10 +107,86 @@ enum CodexPathSafety {
     }
   }
 
-  private struct InspectedPath {
+  struct InspectedPath {
     let physicalPath: String
     let leafIdentity: String?
     let ancestorIdentities: Set<String>
+    func overlaps(_ other: InspectedPath) -> Bool {
+      CodexPathSafety.contains(physicalPath, other.physicalPath)
+        || CodexPathSafety.contains(other.physicalPath, physicalPath)
+        || (leafIdentity.map { other.ancestorIdentities.contains($0) } ?? false)
+        || (other.leafIdentity.map { ancestorIdentities.contains($0) } ?? false)
+    }
+  }
+
+  /// A project operation is never a home migration. Worktree projects under
+  /// the home can be preserved separately, but never retired here.
+  nonisolated static func protectHome(environment: [String: String], source: String,
+                                      output: String, preservingOnly: Bool) throws {
+    if !preservingOnly { try CodexStateRoots.requireLiveContext() }
+    guard let location = CodexDiscoveryHome(environment: environment, fallback: NSHomeDirectory()) else {
+      throw ValidationError.protectedHome
+    }
+    let roots: [String]
+    if preservingOnly && CodexStateRoots.held {
+      // Extra exclusion hints for preservation only. These cannot authorize
+      // retirement. A relative SQLite hint lacks a known launcher cwd.
+      roots = [location.root] + (environment["CODEX_SQLITE_HOME"].map { [$0] } ?? [])
+    } else {
+      roots = try CodexStateRoots.resolve(home: location.root, configuration: CodexStateRoots.liveConfiguration,
+                                           sqliteEnvironment: environment["CODEX_SQLITE_HOME"], launchDirectory: nil)
+    }
+    let input = try inspect(source, mustExist: true)
+    let target = try inspect(output, mustExist: false)
+    for (index, root) in roots.enumerated() {
+      let state = try inspect(root, mustExist: !preservingOnly)
+      guard !state.overlaps(target) else { throw ValidationError.protectedHome }
+      if state.overlaps(input) {
+        guard index == 0, preservingOnly, input.physicalPath.hasPrefix(state.physicalPath + "/worktrees/") else {
+          throw ValidationError.protectedHome
+        }
+      }
+    }
+  }
+
+  enum Marker { case missing, directory, file, uncertain }
+
+  /// Additional negative checks for Stage 1. A pass does not prove an
+  /// independent Git repository or replace the Stage 3 checks.
+  nonisolated static func retirementBlocked(hasGit: Bool, includeGit: Bool, active: Bool,
+                                            probe: (String) -> Marker) -> Bool {
+    guard !active, probe("") == .directory else { return true }
+    switch probe("/.git") {
+    case .missing: return hasGit
+    case .file, .uncertain: return true
+    case .directory: break
+    }
+    guard hasGit, includeGit, probe("/.git/HEAD") == .file,
+          probe("/.git/objects") == .directory else { return true }
+    for path in ["/.git/worktrees", "/.git/commondir", "/.git/gitdir"] {
+      if probe(path) != .missing { return true }
+    }
+    switch probe("/.git/objects/info") {
+    case .missing: return false
+    case .directory:
+      return probe("/.git/objects/info/alternates") != .missing ||
+             probe("/.git/objects/info/http-alternates") != .missing
+    default: return true
+    }
+  }
+
+  nonisolated static func requireRetirable(_ project: CodexProjectEntry, path: String,
+                                           includeGit: Bool) throws {
+    try CodexStateRoots.requireLiveContext()
+    let blocked = retirementBlocked(hasGit: project.hasGit, includeGit: includeGit,
+                                    active: project.ideState == .active) { suffix in
+      var entry = stat()
+      guard lstat(path + suffix, &entry) == 0 else { return errno == ENOENT ? .missing : .uncertain }
+      let kind = entry.st_mode & mode_t(S_IFMT)
+      if kind == mode_t(S_IFDIR) { return .directory }
+      return kind == mode_t(S_IFREG) ? .file : .uncertain
+    }
+    if blocked { throw ValidationError.sourceStillNeeded }
   }
 
   private nonisolated static func inspect(_ rawPath: String, mustExist: Bool) throws -> InspectedPath {

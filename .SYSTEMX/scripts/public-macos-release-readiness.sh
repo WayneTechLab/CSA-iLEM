@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
+if [[ ${CSA_IEM_REVIEW_ROOT+x} || ${CSA_IEM_REVIEW_IDENTITY+x} ]]; then
+  printf '%s\n' 'Review workspace held. Native child-process paths are not contained.' >&2
+  exit 2
+fi
+
 # Read-only public-distribution gate. The normal release preflight deliberately
 # accepts an ad-hoc signed local app; this gate must not mistake it for a
 # Developer ID-signed, notarized artifact.

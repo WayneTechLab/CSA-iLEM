@@ -168,6 +168,7 @@ enum TransferArtifactCleanupEngine {
     allowedRepositoryRoots: [String], protectedRootPaths: [String],
     environment: [String: String], progress: Progress? = nil
   ) throws -> TransferArtifactCleanupResult {
+    try CodexStateRoots.requireLiveContext()
     let age = Date().timeIntervalSince(review.createdAt)
     guard age >= 0, age < 1_800, let batchID = UUID(uuidString: review.id),
           batchID.uuidString.caseInsensitiveCompare(review.id) == .orderedSame else {

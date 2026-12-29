@@ -40,7 +40,13 @@ struct LocalSourceResidualSummary: Codable, Equatable, Sendable {
   var metadataOnly: Bool { true }
   var deletionAuthorized: Bool { false }
   var hasPlaceholders: Bool { placeholderCount > 0 }
-  var cleanupComplete: Bool { !rootExists && state == .complete && classification == .absent }
+  var cleanupComplete: Bool {
+    !rootExists && state == .complete && classification == .absent &&
+      rootPath.hasPrefix("/") && rootPath != "/" && entryCount == 0 && fileCount == 0 &&
+      directoryCount == 0 && symlinkCount == 0 && otherEntryCount == 0 && logicalByteCount == 0 &&
+      placeholderCount == 0 && generatedRootEntryCount == 0 && finderMetadataRootEntryCount == 0 &&
+      remainingPathSample.isEmpty && errorCount == 0 && errors.isEmpty && !truncated
+  }
   var cleanupIncomplete: Bool { !cleanupComplete }
 }
 
@@ -50,6 +56,19 @@ struct LocalSourceResidualRecord: Codable, Equatable, Identifiable, Sendable {
   let destinationPath: String?
   let summary: LocalSourceResidualSummary
   let scannedAt: Date
+
+  var verifiedAbsent: Bool {
+    id == sourcePath && summary.rootPath == sourcePath && summary.cleanupComplete
+  }
+
+  var needsReview: Bool { !verifiedAbsent }
+
+  var reviewClassification: LocalSourceResidualClassification {
+    if id != sourcePath || summary.rootPath != sourcePath || (summary.classification == .absent && needsReview) {
+      return .unverified
+    }
+    return summary.classification
+  }
 
   init(sourcePath: String, destinationPath: String? = nil, summary: LocalSourceResidualSummary, scannedAt: Date = Date()) {
     let normalized = (sourcePath as NSString).standardizingPath
@@ -65,7 +84,13 @@ enum LocalSourceResidualStore {
   /// Missing, unreadable, or malformed evidence throws instead of presenting an
   /// empty report as proof that no unresolved source roots remain.
   static func load(from url: URL) throws -> [LocalSourceResidualRecord] {
-    try JSONDecoder().decode([LocalSourceResidualRecord].self, from: Data(contentsOf: url))
+    let records = try JSONDecoder().decode([LocalSourceResidualRecord].self, from: Data(contentsOf: url))
+    guard Set(records.map(\.id)).count == records.count, Set(records.map(\.sourcePath)).count == records.count,
+          records.allSatisfy({ $0.id == $0.sourcePath && $0.sourcePath == $0.summary.rootPath &&
+                               $0.sourcePath.hasPrefix("/") && $0.sourcePath != "/" }) else {
+      throw CocoaError(.fileReadCorruptFile)
+    }
+    return records
   }
 
   static func save(_ records: [LocalSourceResidualRecord], to url: URL) throws {
@@ -151,6 +176,29 @@ enum LocalSourceResidualScanner {
     isNumberedVariant(name, of: ".ds_store") || name.hasPrefix("._")
   }
 
+  /// A disconnected parent also returns ENOENT. Require the selected leaf to
+  /// be missing relative to a stable, reachable parent before reporting absence.
+  private static func absentChild(_ path: String) -> Bool {
+    let parent = (path as NSString).deletingLastPathComponent
+    let name = (path as NSString).lastPathComponent
+    guard !name.isEmpty, parent != "/Volumes" else { return false }
+    let fd = open(parent, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+    guard fd >= 0 else { return false }
+    defer { close(fd) }
+    var atOpen = stat(), atEnd = stat(), child = stat()
+    guard fstat(fd, &atOpen) == 0, !isDatalessFile(flags: atOpen.st_flags) else { return false }
+    if path.hasPrefix("/Volumes/") {
+      let mount = "/" + path.split(separator: "/").prefix(2).joined(separator: "/")
+      var volumes = stat(), volume = stat()
+      guard lstat("/Volumes", &volumes) == 0, lstat(mount, &volume) == 0,
+            volume.st_mode & S_IFMT == S_IFDIR, volume.st_dev != volumes.st_dev,
+            volume.st_dev == atOpen.st_dev else { return false }
+    }
+    guard fstatat(fd, name, &child, AT_SYMLINK_NOFOLLOW) == -1, errno == ENOENT,
+          lstat(parent, &atEnd) == 0 else { return false }
+    return atOpen.st_dev == atEnd.st_dev && atOpen.st_ino == atEnd.st_ino
+  }
+
   private struct Inventory {
     let rootPath: String
     let maxEntries: Int
@@ -210,7 +258,10 @@ enum LocalSourceResidualScanner {
       guard lstat(rootPath, &rootStatus) == 0 else {
         let failure = errno
         if failure == ENOENT {
-          rootWasAbsent = true
+          rootWasAbsent = LocalSourceResidualScanner.absentChild(rootPath)
+          if !rootWasAbsent {
+            recordError("Source absence is unverified. Its parent or volume is missing, inaccessible or changed.")
+          }
         } else {
           recordPOSIXError("Cannot inspect source root", relativePath: ".", code: failure)
         }

@@ -145,7 +145,35 @@ final class SmartLogicTests: XCTestCase {
     XCTAssertTrue(draft.contains("[REDACTED]"))
     XCTAssertFalse(draft.contains("ghp_super-secret-value"))
     XCTAssertFalse(draft.contains("/Users/alice"))
-    XCTAssertTrue(draft.contains("job-1"))
+    XCTAssertFalse(draft.contains("job-1"))
+  }
+
+  func testIssueDraftExcludesEveryFreeTextFieldIncludingEvidenceAndTitle() {
+    let marker = "private-synthetic-value"
+    let incident = CSAiEMIncident(id: marker, createdAt: observedDate, kind: marker, title: marker,
+      target: marker, detail: marker, jobID: marker, severity: .fatal,
+      evidence: .init(stage: marker, source: marker, destination: marker, receipt: marker,
+                      checkpoint: marker, nextAction: marker), state: .resolved, resolution: marker)
+    XCTAssertFalse(CSAiEMIncidentClassifier.issueTitle(for: incident).contains(marker))
+    XCTAssertFalse(CSAiEMIncidentClassifier.redactedIssueDraft(for: incident).contains(marker))
+  }
+
+  func testIncidentRetryRequiresOneCurrentFinishedJobAndMatchingEvidence() {
+    var incident = CSAiEMIncident(id: "i", createdAt: observedDate, kind: "Test", title: "Review",
+      target: "Fixture", detail: "Failed", jobID: "job", severity: .recoverable, state: .open, resolution: nil)
+    var job = BackgroundJobEntry(id: "job", kind: "Test", title: "Review", target: "Fixture",
+      detail: "Failed", progressText: "", state: .failed, createdAt: observedDate, startedAt: observedDate,
+      finishedAt: observedDate, log: "")
+    XCTAssertEqual(CSAiEMIncidentClassifier.matchedJob(for: incident, in: [job]), job)
+    XCTAssertNil(CSAiEMIncidentClassifier.matchedJob(for: incident, in: [job, job]))
+    job.target = "Another"
+    XCTAssertNil(CSAiEMIncidentClassifier.matchedJob(for: incident, in: [job]))
+    job.target = "Fixture"
+    job.finishedAt = nil
+    XCTAssertNil(CSAiEMIncidentClassifier.matchedJob(for: incident, in: [job]))
+    job.finishedAt = observedDate
+    incident.state = .resolved
+    XCTAssertNil(CSAiEMIncidentClassifier.matchedJob(for: incident, in: [job]))
   }
 
   func testIncidentStoreRoundTripsLocalRecords() throws {
@@ -1324,8 +1352,10 @@ final class SmartLogicTests: XCTestCase {
 
   func testModuleMatrixHasUniqueStableTagsAndRequiredLocalSurfaces() {
     let catalog = CSAiEMModuleTag.catalog
-    XCTAssertEqual(CSAiEMModuleTag.matrixVersion, "matrix-1.5")
-    XCTAssertEqual(catalog.count, 24)
+    XCTAssertEqual(CSAiEMModuleTag.matrixVersion, "matrix-1.6")
+    XCTAssertEqual(catalog.count, 26)
+    XCTAssertTrue(catalog.contains { $0.tag == "feature.drive-cloning" && $0.state == "local-validation" })
+    XCTAssertTrue(catalog.contains { $0.tag == "bridge.codex-mcp" && $0.state == "read-only" })
     XCTAssertEqual(Set(catalog.map(\.id)).count, catalog.count)
     XCTAssertEqual(Set(catalog.map(\.tag)).count, catalog.count)
     XCTAssertTrue(catalog.contains { $0.tag == "engine.smart-logic" && $0.version == CodexSmartLogicEngine.ruleVersion })

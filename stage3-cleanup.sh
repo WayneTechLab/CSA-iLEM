@@ -102,6 +102,8 @@ Selection:
   --project NAME_OR_SLUG       Filter receipts by project/repository; repeatable.
 
 Cleanup options:
+  Held until the effective Codex home and SQLite state roots are verified.
+  Older receipts and confirmation flags cannot remove this hold.
   --delete-stage1-originals    Permanently remove verified original project folders.
   --delete-stage2-inputs       Permanently remove verified CODEX PROJECTS inputs.
   --cleanup-transaction-temp   Remove exact receipt-linked project staging/quarantine data.
@@ -154,6 +156,13 @@ EOF
 die() { printf '[ERROR] %s\n' "$*" >&2; exit 1; }
 warn() { printf '[WARN] %s\n' "$*" >&2; }
 info() { printf '[INFO] %s\n' "$*"; }
+
+require_stage3_state_context() {
+  # A previous receipt, CODEX_HOME and CODEX_SQLITE_HOME cannot establish
+  # effective sqlite_home or the owning process's launch directory.
+  warn "Stage 3 held. Effective Codex home and SQLite roots are unverified."
+  return 1
+}
 
 normalize_path() {
   local value="${1/#\~/$HOME}"
@@ -3468,6 +3477,7 @@ append_plan() {
 }
 
 plan_receipt() {
+  require_stage3_state_context || return 1
   local receipt="$1"
   local stage status repository original_source current_source destination archive import_stage quarantine plan_path source_index destination_index
   local receipt_source_root deletion_eligible content_verification stage_path stage1_destination git_ref_namespace receipt_repository
@@ -3751,6 +3761,7 @@ write_audit_receipt() {
 }
 
 ready_action_target_is_valid() {
+  require_stage3_state_context || return 1
   local state="$1" stage="$2" receipt="$3" target="$4" destination="$5" archive="$6"
   local canonical_target=""
   local canonical_destination=""
@@ -3897,6 +3908,7 @@ validate_apply_plan() {
 }
 
 delete_verified_source() {
+  require_stage3_state_context || return 1
   local source="$1" destination="$2" archive="$3" stage="$4" receipt="$5"
   local action="${6:-}"
   local include_git="1" include_finder="1" include_dependencies="1"
@@ -4098,6 +4110,7 @@ delete_verified_source() {
 }
 
 apply_plan() {
+  require_stage3_state_context || return 1
   local total=0 ready=0 blockers=0 index=0 applied=0 skipped=0 failed=0
   local state stage receipt target source destination archive detail
   total="$(awk 'NF { count++ } END { print count+0 }' "$PLAN_FILE")"
@@ -4264,6 +4277,7 @@ main() {
   local applied=0
   local failed=0
   parse_args "$@"
+  require_stage3_state_context || return 1
   valid_github_host "$GITHUB_HOST" || die "GitHub host contains unsafe characters."
   [[ "$SELECT_ALL" -eq 1 || "${#RECEIPT_SELECTORS[@]}" -gt 0 ]] || die "Choose --all or at least one --receipt."
   [[ "$DELETE_STAGE1_ORIGINALS" -eq 1 || "$DELETE_STAGE2_INPUTS" -eq 1 || "$CLEANUP_TRANSACTION_TEMP" -eq 1 || "$CLEANUP_ALL_VERIFIED_TEMP" -eq 1 ]] || die "Choose at least one Stage 3 cleanup option."

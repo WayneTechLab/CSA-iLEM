@@ -10,7 +10,9 @@ Notice: `Use at your own risk.`
 
 `CSA-iEM` is now a cross-platform toolset with:
 - a production CLI backend
-- a SwiftUI macOS GUI with native `Home`, `Jobs`, `Incidents`, `GitHub Issues`, `GitHub Account`, `GitHub Billing Reports`, `Import`, `Projects`, `CODEX ~ GPT PORTAL`, `Project Backups`, `Local Files`, `Cleanup`, `Workspace`, `Settings`, and `About` pages
+- a SwiftUI macOS GUI with native `Home`, `Jobs`, `Incidents`, `GitHub Issues`, `GitHub Account`, `GitHub Billing Reports`, `Import`, `Projects`, `CODEX ~ GPT PORTAL`, `Project Backups`, `Drive Cloning`, `Local Files`, `Cleanup`, `Workspace`, `Settings`, and `About` pages
+- [Drive Cloning and Codex CLI](docs/Drive-Cloning.md) in the macOS source tree, with file and offline raw-image copying, independent readback, in-memory simulation and opt-in access to summaries in the running window. **Physical APFS replication is unavailable.** Native integration is pending.
+- [Codex relocation rehearsal](docs/Help-Center.md#codex-relocation-rehearsal) for project links, Codex home, sessions and history. Synthetic examples only. Live home migration is unavailable.
 - bundled `Help Center`, `Terms of Service`, `Security Notes`, `Brand System`, `macOS App Notes`, and `Project Info` reference pages
 - a macOS menu-bar mini control app plus a Windows notification-area tray companion for opening CSA-iEM/OpenProject tooling, controlling local GitHub Actions runners, and opening GitHub billing reports
 - toolbar quick actions for opening the loaded repo or active container in VS Code, Codex, GitHub Copilot, Finder, CLI, or the project browser
@@ -53,8 +55,8 @@ same unified module matrix strip. Home expands the matrix so operators can
 see the version, tag, area, state, and last-updated date for UI pages, engines,
 bridges, runtimes, receipts, recovery, and install/update surfaces.
 
-The shared catalog is now `matrix-1.5` with 24 tagged modules, including
-`feature.checkout-review`, `feature.source-residuals`, and
+The Mac source catalog is `matrix-1.6` with 26 tagged modules, including
+`feature.drive-cloning`, `bridge.codex-mcp`, `feature.checkout-review`, `feature.source-residuals`, and
 `feature.transfer-artifacts`. The
 `bridge.firebase` module is `firebase-apple-v1.0`, and `runtime.release` is
 `release-gate-v1.3`. This repository uses Firebase/Google Cloud as its cloud

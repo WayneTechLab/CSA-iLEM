@@ -19,6 +19,20 @@ It can:
 - compare local checkouts against live GitHub identity and file evidence, then preserve a reviewed extra checkout in recoverable storage
 - detect old source leftovers, including dependency-only folders, hidden files, and incomplete cleanup
 
+## Drive Cloning
+
+**Physical APFS replication is unavailable.** The APFS option only reviews eligibility for a single external data volume. It cannot erase a device, replicate a partition map or produce a bootable disk.
+
+Choose **Simulator** to practice without touching media. Try an operator stop, a lost destination and a failed readback. Each leaves a different result. Simulated matches never count as evidence for a real job.
+
+**Offline image** works with a raw image file. Select the entire image, a volume image or one partition. Check the sector size and partition number. Confirm the file is unmounted and idle yourself. A whole image may include deleted or private data. Matching bytes cannot establish filesystem health.
+
+The separate file workflow requires a different external APFS drive, an empty destination, a fresh preview and the exact file-copy confirmation. Check the volume and physical store identities before confirming. Keep originals and partial copies. A completed copy, a matching content digest, a stable source and a passing filesystem check answer different questions. An unchecked filesystem remains unchecked. A copied Git worktree may still need the original repository.
+
+The **Codex CLI** panel starts with access off. Any local process that can reach the message port can ask for a summary. Caller identity is unverified. Leave the optional scopes off unless needed. Only approve an expected request and use **End read session** when finished. Closing the CLI alone leaves the request window open until the page closes or the ten-minute timer expires. The standalone MCP process has no access to this window.
+
+See [Drive Cloning and Codex CLI](Drive-Cloning.md) for the source-level contract and validation limits.
+
 ## Safe First Run
 
 1. Install GitHub CLI if it is not already present.
@@ -196,6 +210,16 @@ ZIP remains an optional portable interchange artifact. Selecting a medium
 never overrides the existing final verification or cleanup gates; an
 unsupported APFS or image operation fails safely and retains the source.
 
+## Codex relocation rehearsal
+
+Open **CODEX ~ GPT PORTAL** and choose **Project checkouts**, **Codex home** or **Both** in the rehearsal panel. Choose a scenario, then **Review example**. **Rehearse and roll back** appears only after review passes. The example uses in-memory data. It has no access to your actual folders, credentials, settings or transcript contents. Changing the example discards its prior result.
+
+- **Project checkouts** models a main checkout and a linked worktree. A matching copy can still point at the original Git directory. The rehearsal checks both directions and models two new references separately from the preserved copy. Stale pointers, external object storage and case collisions stop the rehearsal.
+- **Codex home** models a registry, current session, archive, index, history and an opaque database placeholder. Active writers, journal sidecars, missing records and unclassified data block progress. The example does not inspect SQLite or verify a live database.
+- **Both** also checks whether historical working directories resolve under the proposed project roots. Session and history bytes stay unchanged. The rehearsal switches a lookup table in memory and restores it. No original is removed. This result cannot authorize a transfer, cleanup or live switchover.
+
+The matching CLI example is `./csa-iem codex-relocation both complete`. Append the returned plan fingerprint to the same arguments to rehearse. The helper accepts only predefined examples. A fingerprint selects an example and grants no access to storage.
+
 ## CODEX ~ GPT PORTAL
 
 The portal scans selected folders first using on-disk project context, then uses local Codex session history only when no source folder has been selected. It can also scan common local/external development locations. It reads Codex's local project registry only to distinguish the selected active workspace, other currently linked projects, and unlinked disk projects. It does not upload Codex history, Git data, prompts, or credentials.
@@ -219,7 +243,7 @@ Use the portal to:
 - exact verification allows ordinary directory timestamps to differ when an external filesystem normalizes them; regular files, symlink targets, missing paths, and file-versus-folder conflicts must still verify exactly
 - live Unix sockets, named pipes, and device nodes are runtime endpoints and are not portable project files. The portal omits them from both preflight and transfer; Git recreates its fsmonitor socket when the destination repository is opened.
 - choose one of five transfer modes: Backup Only, Copy to Output, Sync and Move, Sync and Sync, or Scan & Backup (Auto Merge)
-- Sync and Move automatically reconciles an existing destination and removes the source only after final verification
+- Sync and Move checks for an active project and shared Git state before parking the original. A Git pointer file, linked worktrees, alternate object stores, missing Git data or uncertain markers block retirement. A successful content check alone cannot prove Git independence.
 - Sync and Sync reconciles one-sided changes in both directions, uses metadata and timestamps before one exact verification pass, and never overwrites an equal-timestamp conflict
 - conflicts are copied to an output `_temp` quarantine with `Conflict_Report.MD`; Scan & Backup also creates verified recovery archives before merging
 - run preflight before any file operation
